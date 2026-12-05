@@ -1,0 +1,42 @@
+import jwt, { type SignOptions } from "jsonwebtoken";
+
+export interface TokenPayload {
+	sub: string;
+	email: string;
+}
+
+function getJwtSecret(): string {
+	const secret = process.env.JWT_SECRET;
+	if (!secret) {
+		throw new Error("JWT_SECRET environment variable is not defined");
+	}
+	return secret;
+}
+
+export function generateToken(payload: TokenPayload): string {
+	const token = jwt.sign(payload, getJwtSecret(), {
+		expiresIn: (process.env.JWT_EXPIRES_IN || "1h") as SignOptions["expiresIn"],
+	});
+
+	if (!token) {
+		throw new Error("Failed to generate token");
+	}
+	return token;
+}
+
+export function verifyToken(token: string): TokenPayload {
+	const decoded = jwt.verify(token, getJwtSecret());
+
+	if (
+		typeof decoded === "object" &&
+		decoded !== null &&
+		typeof decoded.sub === "string" &&
+		typeof decoded.email === "string"
+	) {
+		return {
+			sub: decoded.sub,
+			email: decoded.email,
+		};
+	}
+	throw new Error("Invalid token payload");
+}
