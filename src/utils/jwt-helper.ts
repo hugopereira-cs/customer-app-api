@@ -5,6 +5,7 @@ export interface TokenPayload {
 	email: string;
 }
 
+// Pega o JWT_SECRET do ambiente
 function getJwtSecret(): string {
 	const secret = process.env.JWT_SECRET;
 	if (!secret) {
@@ -13,6 +14,7 @@ function getJwtSecret(): string {
 	return secret;
 }
 
+// Gera o token
 export function generateToken(payload: TokenPayload): string {
 	const token = jwt.sign(payload, getJwtSecret(), {
 		expiresIn: (process.env.JWT_EXPIRES_IN || "1h") as SignOptions["expiresIn"],
@@ -24,6 +26,7 @@ export function generateToken(payload: TokenPayload): string {
 	return token;
 }
 
+// Verifica o token e retorna o payload
 export function verifyToken(token: string): TokenPayload {
 	const decoded = jwt.verify(token, getJwtSecret());
 

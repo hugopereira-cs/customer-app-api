@@ -3,17 +3,17 @@ import express from "express";
 import router from "./routes";
 
 function createApp() {
-  const app = express();
+	const app = express();
 
-  app.use(cors());
+	app.use(cors());
 
-  // Create a middleware to parse JSON request bodies
-  app.use(express.json());
+	// Create a middleware to parse JSON request bodies
+	app.use(express.json());
 
-  // Use the router for handling routes
-  app.use("/api", router);
+	// Use the router for handling routes
+	app.use("/api", router);
 
-  return app;
-};
+	return app;
+}
 
 export default createApp;

@@ -1,41 +1,41 @@
 {
-  "name": "Customer App API",
-  "version": "1.0.0",
-  "description": "API para a aplicação de gerenciamento de clientes",
-  "main": "index.js",
-  "scripts": {
-    "dist": "ts down src",
-    "start:dev": "tsx --env-file=.env src/server.ts",
-    "start:watch": "tsx watch --env-file=.env src/server.ts",
-    "start:dist": "npm run dist && node dist/src/server.js",
-    "typecheck": "tsc --noEmit",
-    "lint": "biome check .",
-    "format": "biome format --write ."
-  },
-  "keywords": [
-    "node",
-    "typescript"
-  ],
-  "author": "",
-  "license": "ISC",
-  "type": "module",
-  "devDependencies": {
-    "@biomejs/biome": "^2.5.10",
-    "@types/bcryptjs": "^2.4.6",
-    "@types/cors": "^2.8.19",
-    "@types/jsonwebtoken": "^9.0.10",
-    "@types/node": "^26.6.3",
-    "prisma": "^6.19.3",
-    "tsdown": "^0.22.14",
-    "tsx": "^4.23.12",
-    "typescript": "^7.0.2"
-  },
-  "dependencies": {
-    "@prisma/client": "^6.19.3",
-    "@types/express": "^5.0.6",
-    "bcryptjs": "^3.0.3",
-    "cors": "^2.8.6",
-    "express": "^5.2.1",
-    "jsonwebtoken": "^9.0.3"
-  }
+	"name": "Customer App API",
+	"version": "1.0.0",
+	"description": "API para a aplicação de gerenciamento de clientes",
+	"main": "index.js",
+	"scripts": {
+		"dist": "ts down src",
+		"start:dev": "tsx --env-file=.env src/server.ts",
+		"start:watch": "tsx watch --env-file=.env src/server.ts",
+		"start:dist": "npm run dist && node dist/src/server.js",
+		"typecheck": "tsc --noEmit",
+		"lint": "biome check .",
+		"format": "biome format --write ."
+	},
+	"keywords": [
+		"node",
+		"typescript"
+	],
+	"author": "",
+	"license": "ISC",
+	"type": "module",
+	"devDependencies": {
+		"@biomejs/biome": "^2.5.10",
+		"@types/bcryptjs": "^2.4.6",
+		"@types/cors": "^2.8.19",
+		"@types/jsonwebtoken": "^9.0.10",
+		"@types/node": "^26.6.3",
+		"prisma": "^6.19.3",
+		"tsdown": "^0.22.14",
+		"tsx": "^4.23.12",
+		"typescript": "^7.0.2"
+	},
+	"dependencies": {
+		"@prisma/client": "^6.19.3",
+		"@types/express": "^5.0.6",
+		"bcryptjs": "^3.0.3",
+		"cors": "^2.8.6",
+		"express": "^5.2.1",
+		"jsonwebtoken": "^9.0.3"
+	}
 }
