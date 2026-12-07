@@ -80,3 +80,18 @@ export const loginService = async ({ email, password }: LoginInput) => {
 		},
 	});
 };
+
+export const getMeService = async (userId: string) => {
+	const user = await UserRepository.findUserById(userId);
+
+	if (!user) {
+		return HttpHelper.notFound(HttpHelper.Messages.INVALID_USER_DATA);
+	}
+
+	return HttpHelper.ok({
+		id: user.id,
+		name: user.name,
+		email: user.email,
+		created_at: user.created_at,
+	});
+};

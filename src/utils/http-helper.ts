@@ -27,6 +27,7 @@ export const Messages = {
 	EMAIL_ALREADY_EXISTS: "Email already exists",
 	TOKEN_MISSING: "Token is missing",
 	TOKEN_INVALID: "Token is invalid",
+	TOKEN_EXPIRED: "Token is expired",
 	INVALID_USER_DATA: "Invalid user data",
 } as const;
 
