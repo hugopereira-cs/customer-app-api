@@ -1,60 +1,157 @@
 # Customer API
 
-A REST API for managing customer records. It is built with TypeScript, Express, and Prisma ORM, and uses MongoDB as its database.
+API REST para gerenciamento de clientes com autenticação baseada em **JWT (JSON Web Token)**. Construída com **TypeScript**, **Express 5** e **Prisma ORM**, utilizando **MongoDB** como banco de dados.
 
 ## 🖥️ Frontend
 
-The frontend for this application is maintained in the [customer-app-ui repository](https://github.com/hugopereira-cs/customer-app-ui).
+O frontend desta aplicação é mantido no repositório [customer-app-ui](https://github.com/hugopereira-cs/customer-app-ui).
 
-## ✨ Features
+## ✨ Funcionalidades
 
-- List, create, retrieve, update the email of, and delete customers.
-- Customer records have a name, email address, status, and optional creation/update timestamps.
-- Customer IDs use MongoDB ObjectIds.
+- **Cadastro e login de usuários** com hash seguro de senhas usando `bcryptjs` (salt aleatório + fator de custo) e emissão de tokens JWT assinados com `jsonwebtoken`.
+- **Consulta da sessão autenticada** via `GET /api/auth/me` utilizando o usuário extraído do token.
+- **CRUD completo de clientes** (listar, criar, buscar por ID, atualizar e-mail e deletar) protegido por middleware de autenticação JWT (`Authorization: Bearer <token>`).
+- **Validação de entrada e tratamento padronizado de erros** com códigos HTTP semânticos (`200`, `201`, `400`, `401`, `403`, `404`, `409`).
+- Registros de clientes com nome, e-mail, status e timestamps opcionais de criação e atualização.
+- IDs de usuários e clientes utilizando MongoDB ObjectIds.
 
-## 🧰 Requirements
+## 🏗️ Arquitetura e Decisões Técnicas
 
-- Node.js and npm
-- A MongoDB database and its connection string
+A API segue uma **arquitetura em camadas** para separar responsabilidades e facilitar manutenção e testes:
 
-## 🚀 Getting started
+```text
+routes → middlewares → controllers → services → repositories → Prisma / MongoDB
+```
 
-1. Install the dependencies:
+- **Separação de domínio (`User` vs. `Customer`):** quem se autentica na API (`User`, com e-mail único e senha em hash) é modelado separadamente dos clientes gerenciados (`Customer`).
+- **Autenticação Stateless com JWT:** após o login, o servidor assina um token contendo `sub` (ID do usuário), `email`, `iat` e `exp`. Nas rotas protegidas, o `authMiddleware` valida a assinatura e a expiração sem precisar armazenar sessão em memória e injeta `req.user` (tipado via *declaration merging* do TypeScript em `src/types/express.d.ts`).
+- **Segurança no fluxo de auth:**
+  - Senhas nunca são salvas em texto puro nem retornadas nas respostas JSON.
+  - E-mails são normalizados (`trim` + `toLowerCase`) e protegidos por índice `@unique` no MongoDB.
+  - Credenciais inválidas no login retornam sempre a mesma resposta `401 Unauthorized`, evitando enumeração de usuários.
+
+O diagrama visual completo da arquitetura (rotas públicas e privadas, middleware JWT, utilitários e collections do banco) pode ser consultado em [docs/arch/arch.excalidraw](docs/arch/arch.excalidraw).
+
+## 🧰 Requisitos
+
+- Node.js e npm
+- Um banco de dados MongoDB e sua string de conexão
+
+## 🚀 Como executar o projeto
+
+1. Instale as dependências:
 
    ```bash
    npm install
    ```
 
-2. Create a `.env` file in the project root with the variables used by the application:
+2. Crie um arquivo `.env` na raiz do projeto tomando como base o [`.env.example`](.env.example):
 
    ```env
-   PORT=<port>
-   DATABASE_URL=<MongoDB connection string>
+   PORT=<porta>
+   DATABASE_URL=<string-de-conexao-mongodb>
+   JWT_SECRET=<chave-secreta-forte>
+   JWT_EXPIRES_IN=1h
    ```
 
-3. Start the development server:
+   Você pode gerar uma `JWT_SECRET` forte localmente com:
+
+   ```bash
+   node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
+   ```
+
+   Se `JWT_EXPIRES_IN` não for informado, o padrão adotado é `1h`.
+
+3. Gere o Prisma Client e sincronize o schema e os índices com o MongoDB:
+
+   ```bash
+   npx prisma generate
+   npx prisma db push
+   ```
+
+4. Inicie o servidor em modo de desenvolvimento:
 
    ```bash
    npm run start:dev
    ```
 
-The API listens on the port set by `PORT`. All endpoints are mounted under `/api`.
+A API escuta na porta definida em `PORT` e todos os endpoints são expostos sob o prefixo `/api`.
 
-## 📡 API
+## 🔐 Autenticação
 
-The examples below use `http://localhost:<PORT>/api` as the base URL.
+As rotas protegidas exigem um token JWT válido enviado no header `Authorization` no formato `Bearer`:
 
-| Method | Endpoint | Description |
-| --- | --- | --- |
-| `GET` | `/customers` | List all customers |
-| `POST` | `/customers` | Create a customer |
-| `GET` | `/customers/:id` | Retrieve a customer by ID |
-| `PATCH` | `/customers/:id` | Update a customer's email |
-| `DELETE` | `/customers/:id` | Delete a customer |
+```http
+Authorization: Bearer <accessToken>
+```
 
-### Create a customer
+- Tokens ausentes, malformados, inválidos ou expirados retornam `401 Unauthorized` com o campo `message` (`Token is missing`, `Token is invalid` ou `Token expired`).
+- Tentar cadastrar um e-mail já existente retorna `409 Conflict`.
 
-`POST /customers`
+## 📡 Endpoints da API
+
+Os exemplos abaixo consideram `http://localhost:<PORT>/api` como URL base.
+
+| Método | Endpoint | Autenticação | Descrição |
+| --- | --- | --- | --- |
+| `POST` | `/auth/register` | Pública | Cadastra um novo usuário |
+| `POST` | `/auth/login` | Pública | Autentica o usuário e retorna um JWT |
+| `GET` | `/auth/me` | Bearer JWT | Retorna o perfil do usuário autenticado |
+| `GET` | `/customers` | Bearer JWT | Lista todos os clientes |
+| `POST` | `/customers` | Bearer JWT | Cria um novo cliente |
+| `GET` | `/customers/:id` | Bearer JWT | Busca um cliente pelo ID |
+| `PATCH` | `/customers/:id` | Bearer JWT | Atualiza o e-mail de um cliente |
+| `DELETE` | `/customers/:id` | Bearer JWT | Remove um cliente |
+
+### Cadastrar usuário
+
+`POST /auth/register`
+
+```json
+{
+  "name": "Ada Lovelace",
+  "email": "ada@example.com",
+  "password": "strongpassword"
+}
+```
+
+A requisição deve conter `name`, `email` e `password` (mínimo de 6 caracteres). O e-mail é normalizado e a senha é armazenada como hash bcrypt. Em caso de sucesso, retorna `201 Created` com os dados públicos do usuário (`id`, `name`, `email`, `created_at`) — sem nunca expor a senha.
+
+### Fazer login
+
+`POST /auth/login`
+
+```json
+{
+  "email": "ada@example.com",
+  "password": "strongpassword"
+}
+```
+
+Em caso de sucesso, retorna `200 OK` com o JWT assinado e os dados públicos do usuário:
+
+```json
+{
+  "accessToken": "<jwt>",
+  "user": {
+    "id": "65f1a2b3c4d5e6f7a8b9c0d1",
+    "name": "Ada Lovelace",
+    "email": "ada@example.com"
+  }
+}
+```
+
+Credenciais inválidas retornam `401 Unauthorized`.
+
+### Consultar usuário autenticado
+
+`GET /auth/me`
+
+Exige o header `Authorization: Bearer <accessToken>`. Retorna `200 OK` com o perfil público do usuário logado (`id`, `name`, `email`, `created_at`).
+
+### Criar cliente
+
+`POST /customers` *(exige token `Bearer`)*
 
 ```json
 {
@@ -64,15 +161,15 @@ The examples below use `http://localhost:<PORT>/api` as the base URL.
 }
 ```
 
-The request must include `name` and `email`. If `status` is omitted or falsy, the service sets it to `true`. A successful request returns the created customer.
+A requisição deve incluir `name` e `email`. Caso `status` seja omitido ou falsy, o service define o valor como `true`. Em caso de sucesso, retorna o cliente criado.
 
-### Retrieve a customer
+### Buscar cliente por ID
 
-`GET /customers/:id` returns the matching customer. IDs must be 24-character hexadecimal MongoDB ObjectIds.
+`GET /customers/:id` *(exige token `Bearer`)* retorna o cliente correspondente. O ID deve ser um ObjectId hexadecimal de 24 caracteres do MongoDB.
 
-### Update a customer's email
+### Atualizar e-mail do cliente
 
-`PATCH /customers/:id`
+`PATCH /customers/:id` *(exige token `Bearer`)*
 
 ```json
 {
@@ -80,22 +177,22 @@ The request must include `name` and `email`. If `status` is omitted or falsy, th
 }
 ```
 
-The request must include an email value.
+A requisição deve informar o novo `email`.
 
-### Delete a customer
+### Deletar cliente
 
-`DELETE /customers/:id` deletes the matching customer.
+`DELETE /customers/:id` *(exige token `Bearer`)* remove o cliente correspondente.
 
-Invalid input and missing records return an error response with a `message` field.
+Entradas inválidas, falhas de autenticação e registros inexistentes retornam uma resposta de erro contendo o campo `message`.
 
-## 🛠️ Available scripts
+## 🛠️ Scripts disponíveis
 
-| Command | Description |
+| Comando | Descrição |
 | --- | --- |
-| `npm run start:dev` | Run the server with `tsx`, loading variables from `.env` |
-| `npm run start:watch` | Run the server in watch mode, loading variables from `.env` |
-| `npm run dist` | Build the application into `dist` |
-| `npm run start:dist` | Build the application and run the generated server |
-| `npm run typecheck` | Run the TypeScript type check |
-| `npm run lint` | Check the project with Biome |
-| `npm run format` | Format the project with Biome |
+| `npm run start:dev` | Inicia o servidor com `tsx`, carregando as variáveis do `.env` |
+| `npm run start:watch` | Inicia o servidor em modo watch, carregando as variáveis do `.env` |
+| `npm run dist` | Compila a aplicação para a pasta `dist` |
+| `npm run start:dist` | Compila a aplicação e executa o servidor gerado |
+| `npm run typecheck` | Executa a verificação de tipos do TypeScript (`tsc --noEmit`) |
+| `npm run lint` | Executa a análise de código com Biome |
+| `npm run format` | Formata o projeto com Biome |
