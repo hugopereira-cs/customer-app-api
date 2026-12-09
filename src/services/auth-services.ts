@@ -40,6 +40,7 @@ export const registerService = async ({
 		id: user.id,
 		name: user.name,
 		email: user.email,
+		role: user.role,
 		created_at: user.created_at,
 	});
 };
@@ -69,6 +70,7 @@ export const loginService = async ({ email, password }: LoginInput) => {
 	const accessToken = JwtHelper.generateToken({
 		sub: user.id,
 		email: user.email,
+		role: user.role,
 	});
 
 	return HttpHelper.ok({
@@ -77,6 +79,7 @@ export const loginService = async ({ email, password }: LoginInput) => {
 			id: user.id,
 			name: user.name,
 			email: user.email,
+			role: user.role,
 		},
 	});
 };
@@ -92,6 +95,7 @@ export const getMeService = async (userId: string) => {
 		id: user.id,
 		name: user.name,
 		email: user.email,
+		role: user.role,
 		created_at: user.created_at,
 	});
 };

@@ -27,7 +27,7 @@ export const authMiddleware = (
 
 	try {
 		const payload = JwtHelper.verifyToken(token);
-		req.user = { id: payload.sub, email: payload.email };
+		req.user = { id: payload.sub, email: payload.email, role: payload.role };
 
 		next();
 	} catch (error) {

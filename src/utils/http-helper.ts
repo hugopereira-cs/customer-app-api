@@ -29,6 +29,7 @@ export const Messages = {
 	TOKEN_INVALID: "Token is invalid",
 	TOKEN_EXPIRED: "Token is expired",
 	INVALID_USER_DATA: "Invalid user data",
+	FORBIDDEN: "Insufficient permissions",
 } as const;
 
 export const ok = async (data: unknown): Promise<HttpResponse> => ({

@@ -2,6 +2,7 @@ import { Router } from "express";
 import * as AuthController from "./controllers/auth-controller";
 import * as CustomerController from "./controllers/customers-controller";
 import { authMiddleware } from "./middlewares/auth-middleware";
+import { requireRole } from "./middlewares/role-middleware";
 
 const router = Router();
 
@@ -17,6 +18,10 @@ router.get("/customers", CustomerController.getCustomers);
 router.post("/customers", CustomerController.postCustomer);
 router.get("/customers/:id", CustomerController.getCustomerById);
 router.patch("/customers/:id", CustomerController.updateEmailById);
-router.delete("/customers/:id", CustomerController.deleteCustomerById);
+router.delete(
+	"/customers/:id",
+	requireRole("ADMIN"),
+	CustomerController.deleteCustomerById,
+);
 
 export default router;
