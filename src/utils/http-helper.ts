@@ -30,6 +30,7 @@ export const Messages = {
 	TOKEN_EXPIRED: "Token is expired",
 	INVALID_USER_DATA: "Invalid user data",
 	FORBIDDEN: "Insufficient permissions",
+	LOGGED_OUT: "Logged out successfully",
 } as const;
 
 export const ok = async (data: unknown): Promise<HttpResponse> => ({

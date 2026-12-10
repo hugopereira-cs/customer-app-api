@@ -47,7 +47,12 @@ export const registerService = async ({
 
 export const loginService = async ({ email, password }: LoginInput) => {
 	if (!email || !password) {
-		return HttpHelper.badRequest(HttpHelper.Messages.INVALID_USER_DATA);
+		return {
+			httpResponse: await HttpHelper.badRequest(
+				HttpHelper.Messages.INVALID_USER_DATA,
+			),
+			refreshToken: null,
+		};
 	}
 
 	email = email.trim().toLowerCase();
@@ -55,7 +60,12 @@ export const loginService = async ({ email, password }: LoginInput) => {
 	const user = await UserRepository.findUserByEmail(email);
 
 	if (!user) {
-		return HttpHelper.unauthorized(HttpHelper.Messages.INVALID_CREDENTIALS);
+		return {
+			httpResponse: await HttpHelper.unauthorized(
+				HttpHelper.Messages.INVALID_CREDENTIALS,
+			),
+			refreshToken: null,
+		};
 	}
 
 	const isPasswordValid = await PasswordHelper.comparePassword(
@@ -64,24 +74,36 @@ export const loginService = async ({ email, password }: LoginInput) => {
 	);
 
 	if (!isPasswordValid) {
-		return HttpHelper.unauthorized(HttpHelper.Messages.INVALID_CREDENTIALS);
+		return {
+			httpResponse: await HttpHelper.unauthorized(
+				HttpHelper.Messages.INVALID_CREDENTIALS,
+			),
+			refreshToken: null,
+		};
 	}
 
-	const accessToken = JwtHelper.generateToken({
-		sub: user.id,
-		email: user.email,
-		role: user.role,
-	});
+	const payload = { sub: user.id, email: user.email, role: user.role };
+	const accessToken = JwtHelper.generateToken(payload);
+	const refreshToken = JwtHelper.generateRefreshToken(payload);
 
-	return HttpHelper.ok({
-		accessToken,
-		user: {
-			id: user.id,
-			name: user.name,
-			email: user.email,
-			role: user.role,
-		},
-	});
+	// Salva no banco o hash do refresh token
+	await UserRepository.updateRefreshTokenHash(
+		user.id,
+		JwtHelper.hashToken(refreshToken),
+	);
+
+	return {
+		httpResponse: await HttpHelper.ok({
+			accessToken,
+			user: {
+				id: user.id,
+				name: user.name,
+				email: user.email,
+				role: user.role,
+			},
+		}),
+		refreshToken,
+	};
 };
 
 export const getMeService = async (userId: string) => {
@@ -98,4 +120,84 @@ export const getMeService = async (userId: string) => {
 		role: user.role,
 		created_at: user.created_at,
 	});
+};
+
+export const refreshService = async (refreshToken?: string) => {
+	if (!refreshToken) {
+		return {
+			httpResponse: await HttpHelper.unauthorized(
+				HttpHelper.Messages.TOKEN_MISSING,
+			),
+			refreshToken: null,
+		};
+	}
+
+	let payload: JwtHelper.TokenPayload;
+	try {
+		payload = JwtHelper.verifyRefreshToken(refreshToken);
+	} catch {
+		return {
+			httpResponse: await HttpHelper.unauthorized(
+				HttpHelper.Messages.TOKEN_INVALID,
+			),
+			refreshToken: null,
+		};
+	}
+
+	const user = await UserRepository.findUserById(payload.sub);
+
+	// Bloqueia quem já fez logout
+	if (!user?.refreshTokenHash) {
+		return {
+			httpResponse: await HttpHelper.unauthorized(
+				HttpHelper.Messages.INVALID_CREDENTIALS,
+			),
+			refreshToken: null,
+		};
+	}
+
+	if (JwtHelper.hashToken(refreshToken) !== user.refreshTokenHash) {
+		return {
+			httpResponse: await HttpHelper.unauthorized(
+				HttpHelper.Messages.TOKEN_INVALID,
+			),
+			refreshToken: null,
+		};
+	}
+
+	const newPayload = { sub: user.id, email: user.email, role: user.role };
+	const newAccessToken = JwtHelper.generateToken(newPayload);
+	const newRefreshToken = JwtHelper.generateRefreshToken(newPayload);
+
+	await UserRepository.updateRefreshTokenHash(
+		user.id,
+		JwtHelper.hashToken(newRefreshToken),
+	);
+
+	return {
+		httpResponse: await HttpHelper.ok({
+			accessToken: newAccessToken,
+			user: {
+				id: user.id,
+				name: user.name,
+				email: user.email,
+				role: user.role,
+			},
+		}),
+		refreshToken: newRefreshToken,
+	};
+};
+
+export const logoutService = async (refreshToken?: string) => {
+	if (refreshToken) {
+		let payload: JwtHelper.TokenPayload;
+		try {
+			payload = JwtHelper.verifyRefreshToken(refreshToken);
+			await UserRepository.updateRefreshTokenHash(payload.sub, null);
+		} catch {
+			// Token já expirado ou inválido — ignoramos e seguimos para limpar o cookie
+		}
+	}
+
+	return HttpHelper.ok({ message: HttpHelper.Messages.LOGGED_OUT });
 };

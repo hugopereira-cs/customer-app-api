@@ -25,3 +25,18 @@ export const insertUser = async (userData: Prisma.UserCreateInput) => {
 	});
 	return user;
 };
+
+export const updateRefreshTokenHash = async (
+	id: string,
+	refreshTokenHash: string | null,
+) => {
+	const user = await prismaClient.user.update({
+		where: {
+			id: id,
+		},
+		data: {
+			refreshTokenHash,
+		},
+	});
+	return user;
+};

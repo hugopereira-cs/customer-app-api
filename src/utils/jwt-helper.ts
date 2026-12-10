@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import type { Role } from "@prisma/client";
 import jwt, { type SignOptions } from "jsonwebtoken";
 
@@ -8,30 +9,25 @@ export interface TokenPayload {
 }
 
 // Pega o JWT_SECRET do ambiente
-function getJwtSecret(): string {
+const getJwtSecret = (): string => {
 	const secret = process.env.JWT_SECRET;
 	if (!secret) {
 		throw new Error("JWT_SECRET environment variable is not defined");
 	}
 	return secret;
-}
+};
 
-// Gera o token
-export function generateToken(payload: TokenPayload): string {
-	const token = jwt.sign(payload, getJwtSecret(), {
-		expiresIn: (process.env.JWT_EXPIRES_IN || "1h") as SignOptions["expiresIn"],
-	});
-
-	if (!token) {
-		throw new Error("Failed to generate token");
+// Pega o JWT_REFRESH_SECRET do ambiente
+const getJwtRefreshSecret = (): string => {
+	const secret = process.env.JWT_REFRESH_SECRET;
+	if (!secret) {
+		throw new Error("JWT_REFRESH_SECRET environment variable is not defined");
 	}
-	return token;
-}
+	return secret;
+};
 
-// Verifica o token e retorna o payload
-export function verifyToken(token: string): TokenPayload {
-	const decoded = jwt.verify(token, getJwtSecret());
-
+// Função interna para validar o decoded
+const parseTokenPayload = (decoded: string | jwt.JwtPayload): TokenPayload => {
 	if (
 		typeof decoded === "object" &&
 		decoded !== null &&
@@ -46,4 +42,47 @@ export function verifyToken(token: string): TokenPayload {
 		};
 	}
 	throw new Error("Invalid token payload");
-}
+};
+
+// Gera o access token
+export const generateToken = (payload: TokenPayload): string => {
+	const token = jwt.sign(payload, getJwtSecret(), {
+		expiresIn: (process.env.JWT_EXPIRES_IN ||
+			"15m") as SignOptions["expiresIn"],
+	});
+
+	if (!token) {
+		throw new Error("Failed to generate token");
+	}
+	return token;
+};
+
+// Verifica o access token e retorna o payload
+export const verifyToken = (token: string): TokenPayload => {
+	const decoded = jwt.verify(token, getJwtSecret());
+	return parseTokenPayload(decoded);
+};
+
+// Gera o refresh token
+export const generateRefreshToken = (payload: TokenPayload): string => {
+	const token = jwt.sign(payload, getJwtRefreshSecret(), {
+		expiresIn: (process.env.JWT_REFRESH_EXPIRES_IN ||
+			"7d") as SignOptions["expiresIn"],
+	});
+
+	if (!token) {
+		throw new Error("Failed to generate refresh token");
+	}
+	return token;
+};
+
+// Verifica o refresh token e retorna o payload
+export const verifyRefreshToken = (token: string): TokenPayload => {
+	const decoded = jwt.verify(token, getJwtRefreshSecret());
+	return parseTokenPayload(decoded);
+};
+
+// Gera o hash SHA-256 de um token para armazenamento seguro no banco
+export const hashToken = (token: string): string => {
+	return crypto.createHash("sha256").update(token).digest("hex");
+};
