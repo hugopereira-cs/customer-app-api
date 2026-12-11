@@ -1,41 +1,74 @@
 # Customer API
 
-API REST para gerenciamento de clientes com autenticação baseada em **JWT (JSON Web Token)**. Construída com **TypeScript**, **Express 5** e **Prisma ORM**, utilizando **MongoDB** como banco de dados.
+API REST para gerenciamento de clientes com **autenticação JWT completa**: access token de curta duração, **refresh token com rotação em cookie `HttpOnly`**, **logout com revogação real** e **controle de acesso por papéis (RBAC)**. Construída com **TypeScript**, **Express 5**, **Prisma ORM** e **MongoDB**.
 
 ## 🖥️ Frontend
 
 O frontend desta aplicação é mantido no repositório [customer-app-ui](https://github.com/hugopereira-cs/customer-app-ui).
 
+## 🧰 Stack
+
+- **Runtime / Linguagem:** Node.js + TypeScript (modo `strict`)
+- **Framework HTTP:** Express 5
+- **Banco de dados:** MongoDB com Prisma ORM
+- **Autenticação:** `jsonwebtoken` (JWT), `bcryptjs` (hash de senhas), `node:crypto` (SHA-256), `cookie-parser`
+- **Qualidade de código:** Biome (lint + format) e `tsc --noEmit` (typecheck)
+
 ## ✨ Funcionalidades
 
-- **Cadastro e login de usuários** com hash seguro de senhas usando `bcryptjs` (salt aleatório + fator de custo) e emissão de tokens JWT assinados com `jsonwebtoken`.
-- **Consulta da sessão autenticada** via `GET /api/auth/me` utilizando o usuário extraído do token.
-- **CRUD completo de clientes** (listar, criar, buscar por ID, atualizar e-mail e deletar) protegido por middleware de autenticação JWT (`Authorization: Bearer <token>`).
-- **Validação de entrada e tratamento padronizado de erros** com códigos HTTP semânticos (`200`, `201`, `400`, `401`, `403`, `404`, `409`).
-- Registros de clientes com nome, e-mail, status e timestamps opcionais de criação e atualização.
-- IDs de usuários e clientes utilizando MongoDB ObjectIds.
+- **Cadastro e login de usuários** com senhas armazenadas como hash `bcrypt`.
+- **Access token JWT de curta duração (15 min)** enviado no header `Authorization: Bearer`.
+- **Refresh token (7 dias) em cookie `HttpOnly`** com **rotação a cada uso** e **revogação no logout**.
+- **Controle de acesso por papéis (RBAC):** usuários `USER` e `ADMIN`; apenas `ADMIN` pode remover clientes.
+- **Consulta da sessão autenticada** via `GET /api/auth/me`.
+- **CRUD de clientes** protegido por middleware de autenticação.
+- **Tratamento padronizado de erros** com códigos HTTP semânticos (`200`, `201`, `400`, `401`, `403`, `404`, `409`) e resposta sempre no formato `{ "message": "..." }`.
 
-## 🏗️ Arquitetura e Decisões Técnicas
+## 🎯 Decisões Técnicas em Destaque
 
-A API segue uma **arquitetura em camadas** para separar responsabilidades e facilitar manutenção e testes:
+| Decisão | Por quê |
+| --- | --- |
+| **Arquitetura em camadas** (`routes → middlewares → controllers → services → repositories`) | Cada camada tem uma única responsabilidade: o *controller* cuida só de HTTP (status, JSON e cookies), o *service* da regra de negócio e o *repository* do acesso a dados. Facilita manutenção e testes. |
+| **Access token curto + refresh token longo, com segredos diferentes** | Se um access token vazar, ele expira em minutos. O refresh token usa outra chave (`JWT_REFRESH_SECRET`), então um não pode ser usado no lugar do outro. |
+| **Refresh token em cookie `HttpOnly` + `SameSite=Lax` + `path=/api/auth`** | `HttpOnly` impede que JavaScript (ex.: um ataque XSS) leia o token; `SameSite=Lax` reduz o risco de CSRF; o `path` restrito faz o navegador enviar o cookie apenas para as rotas de autenticação. Em produção, `Secure` exige HTTPS. |
+| **Rotação de refresh token + hash SHA-256 no banco** | A cada `/auth/refresh` um novo par de tokens é emitido e o anterior deixa de valer. Guardar apenas o hash permite **revogar a sessão no logout** sem expor o token caso o banco vaze. |
+| **SHA-256 (e não bcrypt) para o refresh token** | O bcrypt considera apenas os primeiros 72 bytes da entrada, e um JWT é bem maior que isso. Como o token já tem alta entropia, um hash rápido como SHA-256 é seguro e considera o token inteiro. |
+| **bcrypt com salt e fator de custo para senhas** | Torna ataques de força bruta caros e faz senhas iguais gerarem hashes diferentes (inviabiliza *rainbow tables*). |
+| **RBAC com *middleware factory* (`requireRole("ADMIN")`)** | Separa claramente **autenticação (`401` – quem é você?)** de **autorização (`403` – você pode fazer isso?)** e é reutilizável em qualquer rota. |
+| **`role` nunca é aceito no cadastro** | Todo usuário nasce como `USER` (`@default(USER)` no Prisma), evitando escalonamento de privilégio pelo `req.body`. No refresh, a `role` é relida do banco, então promoções/rebaixamentos passam a valer sem novo login. |
+| **Mensagem genérica em login inválido** | E-mail inexistente e senha errada retornam o mesmo `401`, impedindo a enumeração de usuários cadastrados. |
+| **Validação do payload do JWT em tempo de execução** | O retorno do `jwt.verify` é checado campo a campo (`sub`, `email`, `role`) em vez de confiar em um `as` do TypeScript; `req.user` é tipado via *declaration merging*. |
+| **Fail-fast e higiene de segredos** | A API lança erro imediatamente se `JWT_SECRET`/`JWT_REFRESH_SECRET` não estiverem definidos; `.env` fica fora do Git e as variáveis necessárias são documentadas em `.env.example`. |
+
+## 🏗️ Arquitetura
 
 ```text
-routes → middlewares → controllers → services → repositories → Prisma / MongoDB
+routes → middlewares (auth / role) → controllers → services → repositories → Prisma / MongoDB
 ```
 
-- **Separação de domínio (`User` vs. `Customer`):** quem se autentica na API (`User`, com e-mail único e senha em hash) é modelado separadamente dos clientes gerenciados (`Customer`).
-- **Autenticação Stateless com JWT:** após o login, o servidor assina um token contendo `sub` (ID do usuário), `email`, `iat` e `exp`. Nas rotas protegidas, o `authMiddleware` valida a assinatura e a expiração sem precisar armazenar sessão em memória e injeta `req.user` (tipado via *declaration merging* do TypeScript em `src/types/express.d.ts`).
-- **Segurança no fluxo de auth:**
-  - Senhas nunca são salvas em texto puro nem retornadas nas respostas JSON.
-  - E-mails são normalizados (`trim` + `toLowerCase`) e protegidos por índice `@unique` no MongoDB.
-  - Credenciais inválidas no login retornam sempre a mesma resposta `401 Unauthorized`, evitando enumeração de usuários.
+O diagrama visual completo (rotas públicas e privadas, middlewares de autenticação e autorização, utilitários, models e collections) está em [docs/arch/arch.excalidraw](docs/arch/arch.excalidraw).
 
-O diagrama visual completo da arquitetura (rotas públicas e privadas, middleware JWT, utilitários e collections do banco) pode ser consultado em [docs/arch/arch.excalidraw](docs/arch/arch.excalidraw).
+### Fluxo de autenticação
 
-## 🧰 Requisitos
-
-- Node.js e npm
-- Um banco de dados MongoDB e sua string de conexão
+```mermaid
+sequenceDiagram
+    participant F as Frontend
+    participant A as API
+    participant DB as MongoDB
+    F->>A: POST /api/auth/login (email e senha)
+    A->>DB: Busca o usuário e compara o hash bcrypt
+    A->>DB: Salva o SHA-256 do refresh token
+    A-->>F: 200 com accessToken no JSON + Set-Cookie refreshToken (HttpOnly)
+    F->>A: GET /api/customers (Authorization: Bearer accessToken)
+    A-->>F: 200 OK
+    Note over F,A: O access token expira (15 min)
+    F->>A: POST /api/auth/refresh (cookie enviado automaticamente)
+    A->>DB: Confere o hash e rotaciona o refresh token
+    A-->>F: 200 com novo accessToken + novo Set-Cookie
+    F->>A: POST /api/auth/logout
+    A->>DB: Remove o hash (refreshTokenHash = null)
+    A-->>F: 200 + cookie removido
+```
 
 ## 🚀 Como executar o projeto
 
@@ -50,17 +83,24 @@ O diagrama visual completo da arquitetura (rotas públicas e privadas, middlewar
    ```env
    PORT=<porta>
    DATABASE_URL=<string-de-conexao-mongodb>
+
    JWT_SECRET=<chave-secreta-forte>
-   JWT_EXPIRES_IN=1h
+   JWT_EXPIRES_IN=15m
+   JWT_REFRESH_SECRET=<outra-chave-secreta-forte>
+   JWT_REFRESH_EXPIRES_IN=7d
+
+   FRONTEND_URL=http://localhost:5173
    ```
 
-   Você pode gerar uma `JWT_SECRET` forte localmente com:
+   Gere cada chave secreta (use valores **diferentes** para `JWT_SECRET` e `JWT_REFRESH_SECRET`) com:
 
    ```bash
    node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
    ```
 
-   Se `JWT_EXPIRES_IN` não for informado, o padrão adotado é `1h`.
+   - Se `JWT_EXPIRES_IN` / `JWT_REFRESH_EXPIRES_IN` não forem informados, os padrões são `15m` e `7d`.
+   - `FRONTEND_URL` define a origem liberada no CORS (com `credentials: true`, necessário para o envio de cookies).
+   - Com `NODE_ENV=production`, o cookie do refresh token passa a exigir HTTPS (`Secure`).
 
 3. Gere o Prisma Client e sincronize o schema e os índices com o MongoDB:
 
@@ -75,33 +115,52 @@ O diagrama visual completo da arquitetura (rotas públicas e privadas, middlewar
    npm run start:dev
    ```
 
-A API escuta na porta definida em `PORT` e todos os endpoints são expostos sob o prefixo `/api`.
+A API escuta na porta definida em `PORT` e todos os endpoints ficam sob o prefixo `/api`.
 
-## 🔐 Autenticação
+## 🔐 Autenticação e Autorização
 
-As rotas protegidas exigem um token JWT válido enviado no header `Authorization` no formato `Bearer`:
+### Access token
+
+As rotas protegidas exigem o access token no header `Authorization`:
 
 ```http
 Authorization: Bearer <accessToken>
 ```
 
-- Tokens ausentes, malformados, inválidos ou expirados retornam `401 Unauthorized` com o campo `message` (`Token is missing`, `Token is invalid` ou `Token expired`).
-- Tentar cadastrar um e-mail já existente retorna `409 Conflict`.
+Token ausente, malformado, inválido ou expirado retorna `401 Unauthorized` com `message` igual a `Token is missing`, `Token is invalid` ou `Token is expired`.
+
+### Refresh token
+
+- É enviado pela API no cookie `refreshToken` (`HttpOnly`, `SameSite=Lax`, `Path=/api/auth`, validade de 7 dias) no login e a cada refresh.
+- **Nunca** aparece no corpo JSON das respostas.
+- No frontend, as requisições para `/api/auth/refresh` e `/api/auth/logout` precisam ser feitas com credenciais habilitadas (`credentials: "include"` no `fetch` ou `withCredentials: true` no Axios).
+
+### Papéis (RBAC)
+
+| Papel | Permissões |
+| --- | --- |
+| `USER` | Listar, criar, buscar e atualizar clientes |
+| `ADMIN` | Tudo do `USER` + **remover clientes** |
+
+- Todo usuário é criado como `USER`. Para promover alguém a `ADMIN`, altere o campo `role` diretamente no banco (por exemplo, com `npx prisma studio` ou pelo MongoDB Atlas).
+- Um usuário autenticado sem a permissão necessária recebe `403 Forbidden` (`Insufficient permissions`).
 
 ## 📡 Endpoints da API
 
-Os exemplos abaixo consideram `http://localhost:<PORT>/api` como URL base.
+Os exemplos consideram `http://localhost:<PORT>/api` como URL base.
 
-| Método | Endpoint | Autenticação | Descrição |
+| Método | Endpoint | Acesso | Descrição |
 | --- | --- | --- | --- |
-| `POST` | `/auth/register` | Pública | Cadastra um novo usuário |
-| `POST` | `/auth/login` | Pública | Autentica o usuário e retorna um JWT |
+| `POST` | `/auth/register` | Público | Cadastra um novo usuário (`role` = `USER`) |
+| `POST` | `/auth/login` | Público | Retorna o access token e define o cookie do refresh token |
+| `POST` | `/auth/refresh` | Cookie `refreshToken` | Rotaciona o refresh token e retorna um novo access token |
+| `POST` | `/auth/logout` | Cookie `refreshToken` (opcional) | Revoga o refresh token e remove o cookie |
 | `GET` | `/auth/me` | Bearer JWT | Retorna o perfil do usuário autenticado |
 | `GET` | `/customers` | Bearer JWT | Lista todos os clientes |
 | `POST` | `/customers` | Bearer JWT | Cria um novo cliente |
 | `GET` | `/customers/:id` | Bearer JWT | Busca um cliente pelo ID |
 | `PATCH` | `/customers/:id` | Bearer JWT | Atualiza o e-mail de um cliente |
-| `DELETE` | `/customers/:id` | Bearer JWT | Remove um cliente |
+| `DELETE` | `/customers/:id` | Bearer JWT + `ADMIN` | Remove um cliente |
 
 ### Cadastrar usuário
 
@@ -115,7 +174,7 @@ Os exemplos abaixo consideram `http://localhost:<PORT>/api` como URL base.
 }
 ```
 
-A requisição deve conter `name`, `email` e `password` (mínimo de 6 caracteres). O e-mail é normalizado e a senha é armazenada como hash bcrypt. Em caso de sucesso, retorna `201 Created` com os dados públicos do usuário (`id`, `name`, `email`, `created_at`) — sem nunca expor a senha.
+Exige `name`, `email` e `password` (mínimo de 6 caracteres). O e-mail é normalizado (`trim` + minúsculas) e a senha é salva como hash bcrypt. Retorna `201 Created` com `id`, `name`, `email`, `role` e `created_at` — nunca a senha. E-mail já cadastrado retorna `409 Conflict`.
 
 ### Fazer login
 
@@ -128,7 +187,7 @@ A requisição deve conter `name`, `email` e `password` (mínimo de 6 caracteres
 }
 ```
 
-Em caso de sucesso, retorna `200 OK` com o JWT assinado e os dados públicos do usuário:
+Retorna `200 OK` com o access token e os dados públicos do usuário, além do header `Set-Cookie` com o refresh token:
 
 ```json
 {
@@ -136,18 +195,33 @@ Em caso de sucesso, retorna `200 OK` com o JWT assinado e os dados públicos do 
   "user": {
     "id": "65f1a2b3c4d5e6f7a8b9c0d1",
     "name": "Ada Lovelace",
-    "email": "ada@example.com"
+    "email": "ada@example.com",
+    "role": "USER"
   }
 }
 ```
 
-Credenciais inválidas retornam `401 Unauthorized`.
+Credenciais inválidas retornam `401 Unauthorized` (`Invalid credentials`).
+
+### Renovar o access token
+
+`POST /auth/refresh`
+
+Não precisa de body: o navegador envia o cookie `refreshToken` automaticamente. Em caso de sucesso, retorna `200 OK` com um novo `accessToken` (e os dados do usuário) e substitui o cookie por um novo refresh token. Se o cookie estiver ausente, inválido, expirado ou já revogado, retorna `401 Unauthorized` e o cookie é removido.
+
+### Sair (logout)
+
+`POST /auth/logout`
+
+Remove o hash do refresh token no banco (invalidando a sessão), apaga o cookie e retorna `200 OK`:
+
+```json
+{ "message": "Logged out successfully" }
+```
 
 ### Consultar usuário autenticado
 
-`GET /auth/me`
-
-Exige o header `Authorization: Bearer <accessToken>`. Retorna `200 OK` com o perfil público do usuário logado (`id`, `name`, `email`, `created_at`).
+`GET /auth/me` *(exige token `Bearer`)* retorna `200 OK` com `id`, `name`, `email`, `role` e `created_at`.
 
 ### Criar cliente
 
@@ -161,7 +235,7 @@ Exige o header `Authorization: Bearer <accessToken>`. Retorna `200 OK` com o per
 }
 ```
 
-A requisição deve incluir `name` e `email`. Caso `status` seja omitido ou falsy, o service define o valor como `true`. Em caso de sucesso, retorna o cliente criado.
+Exige `name` e `email`. Se `status` for omitido ou falsy, o valor `true` é aplicado. Retorna o cliente criado.
 
 ### Buscar cliente por ID
 
@@ -177,13 +251,9 @@ A requisição deve incluir `name` e `email`. Caso `status` seja omitido ou fals
 }
 ```
 
-A requisição deve informar o novo `email`.
+### Remover cliente
 
-### Deletar cliente
-
-`DELETE /customers/:id` *(exige token `Bearer`)* remove o cliente correspondente.
-
-Entradas inválidas, falhas de autenticação e registros inexistentes retornam uma resposta de erro contendo o campo `message`.
+`DELETE /customers/:id` *(exige token `Bearer` de um usuário `ADMIN`)* remove o cliente correspondente. Usuários `USER` recebem `403 Forbidden`.
 
 ## 🛠️ Scripts disponíveis
 
@@ -196,3 +266,10 @@ Entradas inválidas, falhas de autenticação e registros inexistentes retornam 
 | `npm run typecheck` | Executa a verificação de tipos do TypeScript (`tsc --noEmit`) |
 | `npm run lint` | Executa a análise de código com Biome |
 | `npm run format` | Formata o projeto com Biome |
+
+## 🗺️ Próximos passos
+
+- Testes automatizados (unitários e de integração) para os fluxos de autenticação.
+- Rate limiting nas rotas de login e refresh.
+- Validação de entrada com schemas (ex.: Zod).
+- Detecção de reuso de refresh token com revogação de todas as sessões do usuário.
