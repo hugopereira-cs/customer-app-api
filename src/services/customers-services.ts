@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import * as CustomerRepository from "../repositories/customers-repository";
+import type { CreateCustomerInput } from "../schemas/customer-schemas";
 import * as HttpResponse from "../utils/http-helper";
 
 export const getCustomersService = async () => {
@@ -29,14 +30,7 @@ export const getCustomerByIdService = async (id: string) => {
 	}
 };
 
-export const createCustomer = async (customer: Prisma.CustomerCreateInput) => {
-	if (!customer.name || !customer.email) {
-		return HttpResponse.badRequest(HttpResponse.Messages.INVALID_CUSTOMER);
-	}
-
-	if (!customer.status) {
-		customer.status = true;
-	}
+export const createCustomer = async (customer: CreateCustomerInput) => {
 	const result = await CustomerRepository.insertCustomer(customer);
 
 	return result;

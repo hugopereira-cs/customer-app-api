@@ -116,7 +116,38 @@ describe("Auth routes (/api/auth)", () => {
 			});
 
 			expect(res.status).toBe(HttpStatus.BAD_REQUEST);
-			expect(res.body).toEqual({ message: Messages.INVALID_USER_DATA });
+			expect(res.body.message).toBe("Password must be at least 6 characters");
+			expect(res.body.errors).toEqual([
+				{
+					field: "password",
+					message: "Password must be at least 6 characters",
+				},
+			]);
+		});
+
+		it("should return 400 (not 500) for malformed types or invalid email format", async () => {
+			const nonStringRes = await request(app).post("/api/auth/register").send({
+				name: 123,
+				email: 456,
+				password: "strongpassword",
+			});
+
+			expect(nonStringRes.status).toBe(HttpStatus.BAD_REQUEST);
+			expect(nonStringRes.body.errors).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ field: "name" }),
+					expect.objectContaining({ field: "email" }),
+				]),
+			);
+
+			const badEmailRes = await request(app).post("/api/auth/register").send({
+				name: "Ada Lovelace",
+				email: "not-an-email",
+				password: "strongpassword",
+			});
+
+			expect(badEmailRes.status).toBe(HttpStatus.BAD_REQUEST);
+			expect(badEmailRes.body.message).toBe("Invalid email address");
 		});
 	});
 

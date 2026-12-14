@@ -1,18 +1,10 @@
 import * as UserRepository from "../repositories/users-repository";
+import type { LoginInput, RegisterInput } from "../schemas/auth-schemas";
 import * as HttpHelper from "../utils/http-helper";
 import * as JwtHelper from "../utils/jwt-helper";
 import * as PasswordHelper from "../utils/password-helper";
 
-export interface RegisterInput {
-	name: string;
-	email: string;
-	password: string;
-}
-
-export interface LoginInput {
-	email: string;
-	password: string;
-}
+export type { LoginInput, RegisterInput };
 
 export const registerService = async ({
 	name,

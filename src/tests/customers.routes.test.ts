@@ -130,4 +130,30 @@ describe("Customers routes (/api/customers)", () => {
 			CUSTOMER_ID,
 		);
 	});
+
+	it("should return 400 when creating a customer with invalid email or status type", async () => {
+		const res = await request(app)
+			.post("/api/customers")
+			.set("Authorization", `Bearer ${userToken}`)
+			.send({ name: "Ada", email: "invalid-email", status: "yes" });
+
+		expect(res.status).toBe(HttpStatus.BAD_REQUEST);
+		expect(res.body.errors).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ field: "email" }),
+				expect.objectContaining({ field: "status" }),
+			]),
+		);
+		expect(CustomerRepository.insertCustomer).not.toHaveBeenCalled();
+	});
+
+	it("should return 400 when customer ID param is not a valid MongoDB ObjectId", async () => {
+		const res = await request(app)
+			.get("/api/customers/invalid-id")
+			.set("Authorization", `Bearer ${userToken}`);
+
+		expect(res.status).toBe(HttpStatus.BAD_REQUEST);
+		expect(res.body.message).toBe("Invalid ID");
+		expect(CustomerRepository.findCustomerById).not.toHaveBeenCalled();
+	});
 });
