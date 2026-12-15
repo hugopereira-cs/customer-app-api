@@ -2,6 +2,10 @@ import { Router } from "express";
 import * as AuthController from "./controllers/auth-controller";
 import * as CustomerController from "./controllers/customers-controller";
 import { authMiddleware } from "./middlewares/auth-middleware";
+import {
+	authRateLimiter,
+	refreshRateLimiter,
+} from "./middlewares/rate-limit-middleware";
 import { requireRole } from "./middlewares/role-middleware";
 import {
 	validateBody,
@@ -19,11 +23,17 @@ const router = Router();
 // Rotas públicas
 router.post(
 	"/auth/register",
+	authRateLimiter,
 	validateBody(registerSchema),
 	AuthController.register,
 );
-router.post("/auth/login", validateBody(loginSchema), AuthController.login);
-router.post("/auth/refresh", AuthController.refresh);
+router.post(
+	"/auth/login",
+	authRateLimiter,
+	validateBody(loginSchema),
+	AuthController.login,
+);
+router.post("/auth/refresh", refreshRateLimiter, AuthController.refresh);
 router.post("/auth/logout", AuthController.logout);
 
 // Rotas privadas

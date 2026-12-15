@@ -6,6 +6,9 @@ import router from "./routes";
 function createApp() {
 	const app = express();
 
+	// Confia no 1º proxy reverso (Render, Railway, Fly.io) para ler o IP real do cliente no rate limit
+	app.set("trust proxy", 1);
+
 	// Cria um middleware para habilitar CORS
 	app.use(
 		cors({

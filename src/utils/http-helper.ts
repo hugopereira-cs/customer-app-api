@@ -12,6 +12,7 @@ export const HttpStatus = {
 	FORBIDDEN: 403,
 	NOT_FOUND: 404,
 	CONFLICT: 409,
+	TOO_MANY_REQUESTS: 429,
 } as const;
 
 export const Messages = {
@@ -31,6 +32,7 @@ export const Messages = {
 	INVALID_USER_DATA: "Invalid user data",
 	FORBIDDEN: "Insufficient permissions",
 	LOGGED_OUT: "Logged out successfully",
+	TOO_MANY_REQUESTS: "Too many requests, please try again later",
 } as const;
 
 export const ok = async (data: unknown): Promise<HttpResponse> => ({
