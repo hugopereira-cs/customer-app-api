@@ -12,6 +12,8 @@ O frontend desta aplicação é mantido no repositório [customer-app-ui](https:
 - **Framework HTTP:** Express 5
 - **Banco de dados:** MongoDB com Prisma ORM
 - **Autenticação:** `jsonwebtoken` (JWT), `bcryptjs` (hash de senhas), `node:crypto` (SHA-256), `cookie-parser`
+- **Validação de entrada:** Zod v4 (schemas + sanitização + inferência de tipos)
+- **Testes automatizados:** Vitest + Supertest (41 testes unitários e de integração HTTP)
 - **Qualidade de código:** Biome (lint + format) e `tsc --noEmit` (typecheck)
 
 ## ✨ Funcionalidades
@@ -22,6 +24,8 @@ O frontend desta aplicação é mantido no repositório [customer-app-ui](https:
 - **Controle de acesso por papéis (RBAC):** usuários `USER` e `ADMIN`; apenas `ADMIN` pode remover clientes.
 - **Consulta da sessão autenticada** via `GET /api/auth/me`.
 - **CRUD de clientes** protegido por middleware de autenticação.
+- **Validação de payloads e parâmetros com Zod** (`req.body` e `req.params`), retornando `400 Bad Request` com `{ message, errors }` detalhados por campo.
+- **Suíte de testes automatizados** cobrindo helpers, middlewares e rotas HTTP.
 - **Tratamento padronizado de erros** com códigos HTTP semânticos (`200`, `201`, `400`, `401`, `403`, `404`, `409`) e resposta sempre no formato `{ "message": "..." }`.
 
 ## 🎯 Decisões Técnicas em Destaque
@@ -38,12 +42,14 @@ O frontend desta aplicação é mantido no repositório [customer-app-ui](https:
 | **`role` nunca é aceito no cadastro** | Todo usuário nasce como `USER` (`@default(USER)` no Prisma), evitando escalonamento de privilégio pelo `req.body`. No refresh, a `role` é relida do banco, então promoções/rebaixamentos passam a valer sem novo login. |
 | **Mensagem genérica em login inválido** | E-mail inexistente e senha errada retornam o mesmo `401`, impedindo a enumeração de usuários cadastrados. |
 | **Validação do payload do JWT em tempo de execução** | O retorno do `jwt.verify` é checado campo a campo (`sub`, `email`, `role`) em vez de confiar em um `as` do TypeScript; `req.user` é tipado via *declaration merging*. |
+| **Validação de entrada com Zod + *middleware factory* (`validateBody` / `validateParams`)** | Valida tipos em runtime (impedindo crashes `500` com payloads malformados), sanitiza strings (`trim`/`toLowerCase`), remove campos extras indesejados automaticamente e serve como fonte única de verdade para os tipos TypeScript via `z.infer`. |
+| **Testes unitários e de integração HTTP (Vitest + Supertest)** | Exercita a pilha HTTP real em memória via `createApp()` (incluindo cookies `HttpOnly`, rotação, revogação no logout e RBAC) com mock dos repositórios, rodando 41 testes em ~1s sem depender de conexão externa com o banco. |
 | **Fail-fast e higiene de segredos** | A API lança erro imediatamente se `JWT_SECRET`/`JWT_REFRESH_SECRET` não estiverem definidos; `.env` fica fora do Git e as variáveis necessárias são documentadas em `.env.example`. |
 
 ## 🏗️ Arquitetura
 
 ```text
-routes → middlewares (auth / role) → controllers → services → repositories → Prisma / MongoDB
+routes → middlewares (auth / role / validate) → controllers → services → repositories → Prisma / MongoDB
 ```
 
 O diagrama visual completo (rotas públicas e privadas, middlewares de autenticação e autorização, utilitários, models e collections) está em [docs/arch/arch.excalidraw](docs/arch/arch.excalidraw).
@@ -235,7 +241,7 @@ Remove o hash do refresh token no banco (invalidando a sessão), apaga o cookie 
 }
 ```
 
-Exige `name` e `email`. Se `status` for omitido ou falsy, o valor `true` é aplicado. Retorna o cliente criado.
+Exige `name` e `email` válidos. Se `status` for omitido, o valor padrão `true` é aplicado. Retorna o cliente criado.
 
 ### Buscar cliente por ID
 
@@ -255,6 +261,18 @@ Exige `name` e `email`. Se `status` for omitido ou falsy, o valor `true` é apli
 
 `DELETE /customers/:id` *(exige token `Bearer` de um usuário `ADMIN`)* remove o cliente correspondente. Usuários `USER` recebem `403 Forbidden`.
 
+## 🧪 Testes
+
+A suíte possui **41 testes automatizados** (Vitest + Supertest) organizados em 7 arquivos, rodando em ~1s sem necessidade de banco externo:
+
+- **Helpers (`src/utils/*.test.ts`):** hash e comparação `bcrypt` com salt aleatório, assinatura/verificação de access e refresh tokens, isolamento de segredos e hash determinístico SHA-256.
+- **Middlewares (`src/middlewares/*.test.ts`):** `authMiddleware` (ausente, malformado, inválido, expirado e válido), `requireRole` (`401` vs. `403` vs. `next`) e `validateBody` / `validateParams` (sanitização, remoção de campos extras e erros por campo).
+- **Integração HTTP (`src/tests/*.routes.test.ts`):** fluxo completo de `/auth/register`, `/auth/login`, `/auth/me`, `/auth/refresh` e `/auth/logout` com cookies `HttpOnly`, proteção contra escalonamento de privilégio, RBAC em `/customers` e rejeição de payloads malformados com `400`.
+
+```bash
+npm test
+```
+
 ## 🛠️ Scripts disponíveis
 
 | Comando | Descrição |
@@ -263,13 +281,13 @@ Exige `name` e `email`. Se `status` for omitido ou falsy, o valor `true` é apli
 | `npm run start:watch` | Inicia o servidor em modo watch, carregando as variáveis do `.env` |
 | `npm run dist` | Compila a aplicação para a pasta `dist` |
 | `npm run start:dist` | Compila a aplicação e executa o servidor gerado |
+| `npm test` | Executa toda a suíte de testes automatizados com Vitest |
+| `npm run test:watch` | Executa os testes em modo watch |
 | `npm run typecheck` | Executa a verificação de tipos do TypeScript (`tsc --noEmit`) |
 | `npm run lint` | Executa a análise de código com Biome |
 | `npm run format` | Formata o projeto com Biome |
 
 ## 🗺️ Próximos passos
 
-- Testes automatizados (unitários e de integração) para os fluxos de autenticação.
-- Rate limiting nas rotas de login e refresh.
-- Validação de entrada com schemas (ex.: Zod).
+- Rate limiting nas rotas de login e refresh (`express-rate-limit`).
 - Detecção de reuso de refresh token com revogação de todas as sessões do usuário.
