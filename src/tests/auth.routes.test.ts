@@ -284,6 +284,46 @@ describe("Auth routes (/api/auth)", () => {
 			expect(replayRes.status).toBe(HttpStatus.UNAUTHORIZED);
 		});
 
+		it("should revoke the active session when a previously rotated refresh token is reused", async () => {
+			const agent = request.agent(app);
+
+			await agent.post("/api/auth/register").send({
+				name: "Ada Lovelace",
+				email: "ada@example.com",
+				password: "strongpassword",
+			});
+
+			// 1. Login gera o refresh token T1
+			const loginRes = await agent.post("/api/auth/login").send({
+				email: "ada@example.com",
+				password: "strongpassword",
+			});
+			const oldCookieT1 = (
+				loginRes.headers["set-cookie"] as unknown as string[]
+			)[0];
+
+			// 2. Refresh legítimo rotaciona T1 -> T2
+			const refreshRes = await agent.post("/api/auth/refresh");
+			expect(refreshRes.status).toBe(HttpStatus.OK);
+			const activeCookieT2 = (
+				refreshRes.headers["set-cookie"] as unknown as string[]
+			)[0];
+			expect(activeCookieT2).not.toBe(oldCookieT1);
+
+			// 3. Atacante reapresenta o token antigo T1 -> detecta reuso, retorna 401 e revoga a sessão no banco
+			const reuseRes = await request(app)
+				.post("/api/auth/refresh")
+				.set("Cookie", [oldCookieT1]);
+			expect(reuseRes.status).toBe(HttpStatus.UNAUTHORIZED);
+			expect(fakeUsers[0].refreshTokenHash).toBeNull();
+
+			// 4. Mesmo o token mais recente T2 deixa de funcionar (usuário precisará logar novamente)
+			const afterRevocationRes = await request(app)
+				.post("/api/auth/refresh")
+				.set("Cookie", [activeCookieT2]);
+			expect(afterRevocationRes.status).toBe(HttpStatus.UNAUTHORIZED);
+		});
+
 		it("should return 401 when refresh cookie is missing", async () => {
 			const res = await request(app).post("/api/auth/refresh");
 

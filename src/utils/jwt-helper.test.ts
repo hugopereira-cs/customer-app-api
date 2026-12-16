@@ -53,6 +53,13 @@ describe("generateRefreshToken / verifyRefreshToken", () => {
 		expect(verifyRefreshToken(refreshToken)).toEqual(samplePayload);
 	});
 
+	it("should generate unique refresh tokens even when called in the same second (jti)", () => {
+		const token1 = generateRefreshToken(samplePayload);
+		const token2 = generateRefreshToken(samplePayload);
+
+		expect(token1).not.toBe(token2);
+	});
+
 	it("should reject an access token when verified as a refresh token", () => {
 		const accessToken = generateToken(samplePayload);
 

@@ -63,11 +63,12 @@ export const verifyToken = (token: string): TokenPayload => {
 	return parseTokenPayload(decoded);
 };
 
-// Gera o refresh token
+// Gera o refresh token (com jti único para garantir rotação mesmo dentro do mesmo segundo)
 export const generateRefreshToken = (payload: TokenPayload): string => {
 	const token = jwt.sign(payload, getJwtRefreshSecret(), {
 		expiresIn: (process.env.JWT_REFRESH_EXPIRES_IN ||
 			"7d") as SignOptions["expiresIn"],
+		jwtid: crypto.randomUUID(),
 	});
 
 	if (!token) {

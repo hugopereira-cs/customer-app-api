@@ -148,7 +148,11 @@ export const refreshService = async (refreshToken?: string) => {
 		};
 	}
 
+	// Detecção de reuso: assinatura JWT válida da nossa API, mas hash diferente do ativo no banco
+	// Indica que um refresh token antigo (já rotacionado) foi reapresentado -> revoga a sessão ativa
 	if (JwtHelper.hashToken(refreshToken) !== user.refreshTokenHash) {
+		await UserRepository.updateRefreshTokenHash(user.id, null);
+
 		return {
 			httpResponse: await HttpHelper.unauthorized(
 				HttpHelper.Messages.TOKEN_INVALID,
