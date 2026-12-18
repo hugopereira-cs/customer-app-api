@@ -11,22 +11,23 @@ O frontend desta aplicação é mantido no repositório [customer-app-ui](https:
 - **Runtime / Linguagem:** Node.js + TypeScript (modo `strict`)
 - **Framework HTTP:** Express 5
 - **Banco de dados:** MongoDB com Prisma ORM
-- **Autenticação:** `jsonwebtoken` (JWT), `bcryptjs` (hash de senhas), `node:crypto` (SHA-256), `cookie-parser`
+- **Autenticação e segurança:** `jsonwebtoken` (JWT), `bcryptjs` (hash de senhas), `node:crypto` (SHA-256 + `jti` UUID), `cookie-parser`, `express-rate-limit`, `helmet`
 - **Validação de entrada:** Zod v4 (schemas + sanitização + inferência de tipos)
-- **Testes automatizados:** Vitest + Supertest (41 testes unitários e de integração HTTP)
+- **Testes automatizados:** Vitest + Supertest (46 testes unitários e de integração HTTP)
 - **Qualidade de código:** Biome (lint + format) e `tsc --noEmit` (typecheck)
 
 ## ✨ Funcionalidades
 
 - **Cadastro e login de usuários** com senhas armazenadas como hash `bcrypt`.
 - **Access token JWT de curta duração (15 min)** enviado no header `Authorization: Bearer`.
-- **Refresh token (7 dias) em cookie `HttpOnly`** com **rotação a cada uso** e **revogação no logout**.
+- **Refresh token (7 dias) em cookie `HttpOnly`** com **rotação a cada uso**, **claim `jti` única**, **detecção de reuso com revogação imediata** e **revogação no logout**.
+- **Rate limiting nas rotas de autenticação** (`/auth/login`, `/auth/register` e `/auth/refresh`) e **headers HTTP de segurança** com `helmet`.
 - **Controle de acesso por papéis (RBAC):** usuários `USER` e `ADMIN`; apenas `ADMIN` pode remover clientes.
-- **Consulta da sessão autenticada** via `GET /api/auth/me`.
+- **Consulta da sessão autenticada** via `GET /api/auth/me` e **healthcheck** em `GET /health`.
 - **CRUD de clientes** protegido por middleware de autenticação.
 - **Validação de payloads e parâmetros com Zod** (`req.body` e `req.params`), retornando `400 Bad Request` com `{ message, errors }` detalhados por campo.
-- **Suíte de testes automatizados** cobrindo helpers, middlewares e rotas HTTP.
-- **Tratamento padronizado de erros** com códigos HTTP semânticos (`200`, `201`, `400`, `401`, `403`, `404`, `409`) e resposta sempre no formato `{ "message": "..." }`.
+- **Suíte de testes automatizados** cobrindo helpers, middlewares, rotas HTTP, segurança e healthcheck.
+- **Tratamento padronizado de erros** com códigos HTTP semânticos (`200`, `201`, `400`, `401`, `403`, `404`, `409`, `429`) e resposta sempre no formato `{ "message": "..." }`.
 
 ## 🎯 Decisões Técnicas em Destaque
 
@@ -35,7 +36,8 @@ O frontend desta aplicação é mantido no repositório [customer-app-ui](https:
 | **Arquitetura em camadas** (`routes → middlewares → controllers → services → repositories`) | Cada camada tem uma única responsabilidade: o *controller* cuida só de HTTP (status, JSON e cookies), o *service* da regra de negócio e o *repository* do acesso a dados. Facilita manutenção e testes. |
 | **Access token curto + refresh token longo, com segredos diferentes** | Se um access token vazar, ele expira em minutos. O refresh token usa outra chave (`JWT_REFRESH_SECRET`), então um não pode ser usado no lugar do outro. |
 | **Refresh token em cookie `HttpOnly` + `SameSite=Lax` + `path=/api/auth`** | `HttpOnly` impede que JavaScript (ex.: um ataque XSS) leia o token; `SameSite=Lax` reduz o risco de CSRF; o `path` restrito faz o navegador enviar o cookie apenas para as rotas de autenticação. Em produção, `Secure` exige HTTPS. |
-| **Rotação de refresh token + hash SHA-256 no banco** | A cada `/auth/refresh` um novo par de tokens é emitido e o anterior deixa de valer. Guardar apenas o hash permite **revogar a sessão no logout** sem expor o token caso o banco vaze. |
+| **Rotação de refresh token + detecção de reuso + claim `jti`** | Cada refresh token recebe um `jti` único (`crypto.randomUUID()`), garantindo rotação real mesmo dentro do mesmo segundo. Se um token antigo (já rotacionado) for reapresentado, a assinatura válida com hash divergente indica possível roubo e **revoga imediatamente a sessão ativa** (`refreshTokenHash = null`). |
+| **Rate limiting + `trust proxy` + `helmet`** | Limita tentativas em `/auth/login`, `/auth/register` (10 req / 15 min) e `/auth/refresh` (30 req / 15 min) retornando `429`; `trust proxy` lê o IP real atrás de proxies reversos de deploy (Render, Railway, Fly.io); `helmet` protege headers HTTP padrão. |
 | **SHA-256 (e não bcrypt) para o refresh token** | O bcrypt considera apenas os primeiros 72 bytes da entrada, e um JWT é bem maior que isso. Como o token já tem alta entropia, um hash rápido como SHA-256 é seguro e considera o token inteiro. |
 | **bcrypt com salt e fator de custo para senhas** | Torna ataques de força bruta caros e faz senhas iguais gerarem hashes diferentes (inviabiliza *rainbow tables*). |
 | **RBAC com *middleware factory* (`requireRole("ADMIN")`)** | Separa claramente **autenticação (`401` – quem é você?)** de **autorização (`403` – você pode fazer isso?)** e é reutilizável em qualquer rota. |
@@ -43,7 +45,7 @@ O frontend desta aplicação é mantido no repositório [customer-app-ui](https:
 | **Mensagem genérica em login inválido** | E-mail inexistente e senha errada retornam o mesmo `401`, impedindo a enumeração de usuários cadastrados. |
 | **Validação do payload do JWT em tempo de execução** | O retorno do `jwt.verify` é checado campo a campo (`sub`, `email`, `role`) em vez de confiar em um `as` do TypeScript; `req.user` é tipado via *declaration merging*. |
 | **Validação de entrada com Zod + *middleware factory* (`validateBody` / `validateParams`)** | Valida tipos em runtime (impedindo crashes `500` com payloads malformados), sanitiza strings (`trim`/`toLowerCase`), remove campos extras indesejados automaticamente e serve como fonte única de verdade para os tipos TypeScript via `z.infer`. |
-| **Testes unitários e de integração HTTP (Vitest + Supertest)** | Exercita a pilha HTTP real em memória via `createApp()` (incluindo cookies `HttpOnly`, rotação, revogação no logout e RBAC) com mock dos repositórios, rodando 41 testes em ~1s sem depender de conexão externa com o banco. |
+| **Testes unitários e de integração HTTP (Vitest + Supertest)** | Exercita a pilha HTTP real em memória via `createApp()` (incluindo cookies `HttpOnly`, rotação, detecção de reuso, rate limiting, revogação no logout e RBAC) com mock dos repositórios, rodando 46 testes em ~1.5s sem depender de conexão externa com o banco. |
 | **Fail-fast e higiene de segredos** | A API lança erro imediatamente se `JWT_SECRET`/`JWT_REFRESH_SECRET` não estiverem definidos; `.env` fica fora do Git e as variáveis necessárias são documentadas em `.env.example`. |
 
 ## 🏗️ Arquitetura
@@ -157,6 +159,7 @@ Os exemplos consideram `http://localhost:<PORT>/api` como URL base.
 
 | Método | Endpoint | Acesso | Descrição |
 | --- | --- | --- | --- |
+| `GET` | `/health` *(fora de `/api`)* | Público | Healthcheck da API para plataformas de deploy |
 | `POST` | `/auth/register` | Público | Cadastra um novo usuário (`role` = `USER`) |
 | `POST` | `/auth/login` | Público | Retorna o access token e define o cookie do refresh token |
 | `POST` | `/auth/refresh` | Cookie `refreshToken` | Rotaciona o refresh token e retorna um novo access token |
@@ -263,15 +266,24 @@ Exige `name` e `email` válidos. Se `status` for omitido, o valor padrão `true`
 
 ## 🧪 Testes
 
-A suíte possui **41 testes automatizados** (Vitest + Supertest) organizados em 7 arquivos, rodando em ~1s sem necessidade de banco externo:
+A suíte possui **46 testes automatizados** (Vitest + Supertest) organizados em 9 arquivos, rodando em ~1.5s sem necessidade de banco externo:
 
-- **Helpers (`src/utils/*.test.ts`):** hash e comparação `bcrypt` com salt aleatório, assinatura/verificação de access e refresh tokens, isolamento de segredos e hash determinístico SHA-256.
-- **Middlewares (`src/middlewares/*.test.ts`):** `authMiddleware` (ausente, malformado, inválido, expirado e válido), `requireRole` (`401` vs. `403` vs. `next`) e `validateBody` / `validateParams` (sanitização, remoção de campos extras e erros por campo).
-- **Integração HTTP (`src/tests/*.routes.test.ts`):** fluxo completo de `/auth/register`, `/auth/login`, `/auth/me`, `/auth/refresh` e `/auth/logout` com cookies `HttpOnly`, proteção contra escalonamento de privilégio, RBAC em `/customers` e rejeição de payloads malformados com `400`.
+- **Helpers (`src/utils/*.test.ts`):** hash e comparação `bcrypt` com salt aleatório, assinatura/verificação de access e refresh tokens, unicidade via `jti`, isolamento de segredos e hash determinístico SHA-256.
+- **Middlewares (`src/middlewares/*.test.ts`):** `authMiddleware` (ausente, malformado, inválido, expirado e válido), `requireRole` (`401` vs. `403` vs. `next`), `validateBody` / `validateParams` e `createRateLimiter` (`429` + `RateLimit` headers).
+- **Integração HTTP (`src/tests/*.test.ts`):** fluxo completo de `/auth/register`, `/auth/login`, `/auth/me`, `/auth/refresh` e `/auth/logout` com cookies `HttpOnly`, detecção de reuso de refresh token, proteção contra escalonamento de privilégio, RBAC em `/customers`, rejeição de payloads malformados com `400` e `GET /health` com headers do `helmet`.
 
 ```bash
 npm test
 ```
+
+## ☁️ Deploy (Produção)
+
+A API já está preparada para deploy em plataformas como **Render**, **Railway** ou **Fly.io**:
+
+- **Build command:** `npm run build` *(executa `prisma generate` + bundle `tsdown` em `dist/server.mjs`)*
+- **Start command:** `npm start` *(executa `node dist/server.mjs`)*
+- **Healthcheck path:** `/health`
+- **Variáveis obrigatórias em produção:** `PORT`, `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `FRONTEND_URL` e `NODE_ENV=production` *(ativa o atributo `Secure` nos cookies para HTTPS)*.
 
 ## 🛠️ Scripts disponíveis
 
@@ -279,15 +291,17 @@ npm test
 | --- | --- |
 | `npm run start:dev` | Inicia o servidor com `tsx`, carregando as variáveis do `.env` |
 | `npm run start:watch` | Inicia o servidor em modo watch, carregando as variáveis do `.env` |
-| `npm run dist` | Compila a aplicação para a pasta `dist` |
-| `npm run start:dist` | Compila a aplicação e executa o servidor gerado |
+| `npm run dist` | Compila a aplicação com `tsdown` para `dist/server.mjs` |
+| `npm run build` | Gera o Prisma Client e compila a aplicação para produção |
+| `npm start` | Executa o servidor compilado em `dist/server.mjs` |
+| `npm run start:dist` | Compila e executa o servidor gerado |
 | `npm test` | Executa toda a suíte de testes automatizados com Vitest |
 | `npm run test:watch` | Executa os testes em modo watch |
 | `npm run typecheck` | Executa a verificação de tipos do TypeScript (`tsc --noEmit`) |
 | `npm run lint` | Executa a análise de código com Biome |
 | `npm run format` | Formata o projeto com Biome |
 
-## 🗺️ Próximos passos
+## 🗺️ Evoluções futuras (escala)
 
-- Rate limiting nas rotas de login e refresh (`express-rate-limit`).
-- Detecção de reuso de refresh token com revogação de todas as sessões do usuário.
+- **Multi-dispositivo:** extrair `refreshTokenHash` para uma collection `RefreshToken` separada com `familyId` para permitir múltiplas sessões simultâneas.
+- **Rate limiting distribuído:** substituir o store em memória do `express-rate-limit` por Redis caso a API escale para múltiplas instâncias.
