@@ -4,6 +4,13 @@
 
 API REST para gerenciamento de clientes com **autenticação JWT completa**: access token de curta duração, **refresh token com rotação em cookie `HttpOnly`**, **logout com revogação real** e **controle de acesso por papéis (RBAC)**. Construída com **TypeScript**, **Express 5**, **Prisma ORM** e **MongoDB**.
 
+## 🌐 API em Produção
+
+- **Base URL:** https://customer-app-api.onrender.com
+- **Healthcheck:** https://customer-app-api.onrender.com/health
+
+> **Nota (Render Free Tier):** a instância hiberna após 15 minutos sem requisições, então a primeira chamada pode levar cerca de 30–50 segundos para acordar o servidor.
+
 ## 🖥️ Frontend
 
 O frontend desta aplicação é mantido no repositório [customer-app-ui](https://github.com/hugopereira-cs/customer-app-ui).
@@ -12,11 +19,11 @@ O frontend desta aplicação é mantido no repositório [customer-app-ui](https:
 
 - **Runtime / Linguagem:** Node.js + TypeScript (modo `strict`)
 - **Framework HTTP:** Express 5
-- **Banco de dados:** MongoDB com Prisma ORM
+- **Banco de dados:** MongoDB Atlas com Prisma ORM
 - **Autenticação e segurança:** `jsonwebtoken` (JWT), `bcryptjs` (hash de senhas), `node:crypto` (SHA-256 + `jti` UUID), `cookie-parser`, `express-rate-limit`, `helmet`
 - **Validação de entrada:** Zod v4 (schemas + sanitização + inferência de tipos)
 - **Testes automatizados:** Vitest + Supertest (47 testes unitários e de integração HTTP)
-- **Qualidade de código:** Biome (lint + format) e `tsc --noEmit` (typecheck)
+- **Qualidade de código & CI/CD:** Biome (lint + format), `tsc --noEmit` (typecheck), GitHub Actions (CI) e Render (deploy contínuo)
 
 ## ✨ Funcionalidades
 
@@ -278,15 +285,16 @@ A suíte possui **47 testes automatizados** (Vitest + Supertest) organizados em 
 npm test
 ```
 
-## ☁️ Deploy (Produção)
+## ☁️ Deploy & CI/CD (Produção)
 
-A API já está preparada para deploy em plataformas como **Render**, **Railway** ou **Fly.io**:
+A API está publicada no **Render** (conectada ao **MongoDB Atlas**) com pipeline de **CI** no GitHub Actions (`.github/workflows/ci.yml`) validando lint, typecheck, 47 testes e build a cada `push`/`pull_request` na `main`:
 
+- **URL de produção:** https://customer-app-api.onrender.com
 - **Build command:** `npm ci --include=dev && npm run build` *(instala dependências de build mesmo com `NODE_ENV=production`, executa `prisma generate` e gera o bundle `tsdown` em `dist/server.mjs`)*
 - **Start command:** `npm start` *(executa `node dist/server.mjs`)*
 - **Healthcheck path:** `/health`
-- **Variáveis obrigatórias em produção:** `PORT`, `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `FRONTEND_URL` e `NODE_ENV=production` *(ativa `Secure` e `SameSite=None` nos cookies para HTTPS cross-site)*.
-- **MongoDB Atlas (Render):** como o plano gratuito do Render não possui IP fixo de saída, libere `0.0.0.0/0` em *Network Access* no Atlas (mantendo credenciais fortes na `DATABASE_URL`).
+- **Variáveis em produção:** `NODE_ENV=production` *(ativa `Secure` e `SameSite=None` nos cookies para HTTPS cross-site)*, `NODE_VERSION=24`, `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `JWT_REFRESH_SECRET`, `JWT_REFRESH_EXPIRES_IN` e `FRONTEND_URL` *(a variável `PORT` é injetada automaticamente pelo Render)*.
+- **MongoDB Atlas (Render):** como o plano gratuito do Render não possui IP fixo de saída, o acesso de rede no Atlas está liberado via `0.0.0.0/0` com autenticação por credenciais fortes e TLS.
 
 ## 🛠️ Scripts disponíveis
 
