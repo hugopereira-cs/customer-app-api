@@ -4,19 +4,23 @@ import { HttpStatus, Messages } from "../utils/http-helper";
 
 // Opções de cookies para refresh token
 const REFRESH_COOKIE_NAME = "refreshToken";
-const REFRESH_COOKIE_OPTIONS: CookieOptions = {
-	httpOnly: true, // impede o JS do navegador de ler o token (protege contra XSS)
-	secure: process.env.NODE_ENV === "production", // exige HTTPS em produção, mas permite http://localhost em desenvolvimento
-	sameSite: "lax", // reduz risco de CSRF (Cross-Site Request Forgery)
-	path: "/api/auth", // o navegador só envia o cookie para /api/auth (econonomiza tráfego e reduz exposição)
-	maxAge: 7 * 24 * 60 * 60 * 1000, // 7 dias
+const REFRESH_COOKIE_MAX_AGE = 7 * 24 * 60 * 60 * 1000; // 7 dias
+
+const getClearCookieOptions = (): CookieOptions => {
+	const isProduction = process.env.NODE_ENV === "production";
+
+	return {
+		httpOnly: true, // impede o JS do navegador de ler o token (protege contra XSS)
+		secure: isProduction, // exige HTTPS em produção, mas permite http://localhost em desenvolvimento
+		sameSite: isProduction ? "none" : "lax", // em produção cross-site (ex.: Render + Vercel), "none" + Secure permite envio do cookie; em dev, "lax" reduz risco de CSRF
+		path: "/api/auth", // o navegador só envia o cookie para /api/auth (economiza tráfego e reduz exposição)
+	};
 };
-const CLEAR_COOKIE_OPTIONS: CookieOptions = {
-	httpOnly: true,
-	secure: process.env.NODE_ENV === "production",
-	sameSite: "lax",
-	path: "/api/auth",
-};
+
+const getRefreshCookieOptions = (): CookieOptions => ({
+	...getClearCookieOptions(),
+	maxAge: REFRESH_COOKIE_MAX_AGE,
+});
 
 export const register = async (req: Request, res: Response) => {
 	const httpResponse = await AuthService.registerService(req.body ?? {});
@@ -31,7 +35,7 @@ export const login = async (req: Request, res: Response) => {
 
 	// Se existir refresh token, salva no cookie
 	if (refreshToken) {
-		res.cookie(REFRESH_COOKIE_NAME, refreshToken, REFRESH_COOKIE_OPTIONS);
+		res.cookie(REFRESH_COOKIE_NAME, refreshToken, getRefreshCookieOptions());
 	}
 
 	res.status(httpResponse.statusCode).json(httpResponse.body);
@@ -54,9 +58,9 @@ export const refresh = async (req: Request, res: Response) => {
 		await AuthService.refreshService(token);
 
 	if (refreshToken) {
-		res.cookie(REFRESH_COOKIE_NAME, refreshToken, REFRESH_COOKIE_OPTIONS);
+		res.cookie(REFRESH_COOKIE_NAME, refreshToken, getRefreshCookieOptions());
 	} else {
-		res.clearCookie(REFRESH_COOKIE_NAME, CLEAR_COOKIE_OPTIONS);
+		res.clearCookie(REFRESH_COOKIE_NAME, getClearCookieOptions());
 	}
 
 	res.status(httpResponse.statusCode).json(httpResponse.body);
@@ -66,7 +70,7 @@ export const logout = async (req: Request, res: Response) => {
 	const token = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
 	const httpResponse = await AuthService.logoutService(token);
 
-	res.clearCookie(REFRESH_COOKIE_NAME, CLEAR_COOKIE_OPTIONS);
+	res.clearCookie(REFRESH_COOKIE_NAME, getClearCookieOptions());
 
 	res.status(httpResponse.statusCode).json(httpResponse.body);
 };

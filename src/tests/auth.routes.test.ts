@@ -185,6 +185,34 @@ describe("Auth routes (/api/auth)", () => {
 			expect(fakeUsers[0].refreshTokenHash).toMatch(/^[0-9a-f]{64}$/);
 		});
 
+		it("should set Secure and SameSite=None on refresh cookie in production", async () => {
+			await request(app).post("/api/auth/register").send({
+				name: "Ada Lovelace",
+				email: "ada@example.com",
+				password: "strongpassword",
+			});
+
+			// Sobrescreve temporariamente process.env.NODE_ENV apenas neste teste;
+			// o vi.unstubAllEnvs() no finally garante que o valor original seja restaurado mesmo se o teste falhar
+			vi.stubEnv("NODE_ENV", "production");
+			try {
+				const res = await request(app).post("/api/auth/login").send({
+					email: "ada@example.com",
+					password: "strongpassword",
+				});
+
+				expect(res.status).toBe(HttpStatus.OK);
+				const cookies = res.headers["set-cookie"] as unknown as string[];
+				expect(cookies).toBeDefined();
+				expect(cookies[0]).toContain("HttpOnly");
+				expect(cookies[0]).toContain("Secure");
+				expect(cookies[0]).toContain("SameSite=None");
+				expect(cookies[0]).toContain("Path=/api/auth");
+			} finally {
+				vi.unstubAllEnvs();
+			}
+		});
+
 		it("should return 401 and not set cookie for invalid credentials", async () => {
 			await request(app).post("/api/auth/register").send({
 				name: "Ada Lovelace",

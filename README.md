@@ -15,7 +15,7 @@ O frontend desta aplicação é mantido no repositório [customer-app-ui](https:
 - **Banco de dados:** MongoDB com Prisma ORM
 - **Autenticação e segurança:** `jsonwebtoken` (JWT), `bcryptjs` (hash de senhas), `node:crypto` (SHA-256 + `jti` UUID), `cookie-parser`, `express-rate-limit`, `helmet`
 - **Validação de entrada:** Zod v4 (schemas + sanitização + inferência de tipos)
-- **Testes automatizados:** Vitest + Supertest (46 testes unitários e de integração HTTP)
+- **Testes automatizados:** Vitest + Supertest (47 testes unitários e de integração HTTP)
 - **Qualidade de código:** Biome (lint + format) e `tsc --noEmit` (typecheck)
 
 ## ✨ Funcionalidades
@@ -37,7 +37,7 @@ O frontend desta aplicação é mantido no repositório [customer-app-ui](https:
 | --- | --- |
 | **Arquitetura em camadas** (`routes → middlewares → controllers → services → repositories`) | Cada camada tem uma única responsabilidade: o *controller* cuida só de HTTP (status, JSON e cookies), o *service* da regra de negócio e o *repository* do acesso a dados. Facilita manutenção e testes. |
 | **Access token curto + refresh token longo, com segredos diferentes** | Se um access token vazar, ele expira em minutos. O refresh token usa outra chave (`JWT_REFRESH_SECRET`), então um não pode ser usado no lugar do outro. |
-| **Refresh token em cookie `HttpOnly` + `SameSite=Lax` + `path=/api/auth`** | `HttpOnly` impede que JavaScript (ex.: um ataque XSS) leia o token; `SameSite=Lax` reduz o risco de CSRF; o `path` restrito faz o navegador enviar o cookie apenas para as rotas de autenticação. Em produção, `Secure` exige HTTPS. |
+| **Refresh token em cookie `HttpOnly` + `path=/api/auth`** | `HttpOnly` impede que JavaScript (ex.: um ataque XSS) leia o token; o `path` restrito faz o navegador enviar o cookie apenas para as rotas de autenticação. Em desenvolvimento usa `SameSite=Lax`; em produção (`NODE_ENV=production`) usa `SameSite=None` + `Secure` para suportar deploy cross-site sobre HTTPS (ex.: API no Render + frontend na Vercel). |
 | **Rotação de refresh token + detecção de reuso + claim `jti`** | Cada refresh token recebe um `jti` único (`crypto.randomUUID()`), garantindo rotação real mesmo dentro do mesmo segundo. Se um token antigo (já rotacionado) for reapresentado, a assinatura válida com hash divergente indica possível roubo e **revoga imediatamente a sessão ativa** (`refreshTokenHash = null`). |
 | **Rate limiting + `trust proxy` + `helmet`** | Limita tentativas em `/auth/login`, `/auth/register` (10 req / 15 min) e `/auth/refresh` (30 req / 15 min) retornando `429`; `trust proxy` lê o IP real atrás de proxies reversos de deploy (Render, Railway, Fly.io); `helmet` protege headers HTTP padrão. |
 | **SHA-256 (e não bcrypt) para o refresh token** | O bcrypt considera apenas os primeiros 72 bytes da entrada, e um JWT é bem maior que isso. Como o token já tem alta entropia, um hash rápido como SHA-256 é seguro e considera o token inteiro. |
@@ -268,7 +268,7 @@ Exige `name` e `email` válidos. Se `status` for omitido, o valor padrão `true`
 
 ## 🧪 Testes
 
-A suíte possui **46 testes automatizados** (Vitest + Supertest) organizados em 9 arquivos, rodando em ~1.5s sem necessidade de banco externo:
+A suíte possui **47 testes automatizados** (Vitest + Supertest) organizados em 9 arquivos, rodando em ~1.5s sem necessidade de banco externo:
 
 - **Helpers (`src/utils/*.test.ts`):** hash e comparação `bcrypt` com salt aleatório, assinatura/verificação de access e refresh tokens, unicidade via `jti`, isolamento de segredos e hash determinístico SHA-256.
 - **Middlewares (`src/middlewares/*.test.ts`):** `authMiddleware` (ausente, malformado, inválido, expirado e válido), `requireRole` (`401` vs. `403` vs. `next`), `validateBody` / `validateParams` e `createRateLimiter` (`429` + `RateLimit` headers).
@@ -282,10 +282,11 @@ npm test
 
 A API já está preparada para deploy em plataformas como **Render**, **Railway** ou **Fly.io**:
 
-- **Build command:** `npm run build` *(executa `prisma generate` + bundle `tsdown` em `dist/server.mjs`)*
+- **Build command:** `npm ci --include=dev && npm run build` *(instala dependências de build mesmo com `NODE_ENV=production`, executa `prisma generate` e gera o bundle `tsdown` em `dist/server.mjs`)*
 - **Start command:** `npm start` *(executa `node dist/server.mjs`)*
 - **Healthcheck path:** `/health`
-- **Variáveis obrigatórias em produção:** `PORT`, `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `FRONTEND_URL` e `NODE_ENV=production` *(ativa o atributo `Secure` nos cookies para HTTPS)*.
+- **Variáveis obrigatórias em produção:** `PORT`, `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `FRONTEND_URL` e `NODE_ENV=production` *(ativa `Secure` e `SameSite=None` nos cookies para HTTPS cross-site)*.
+- **MongoDB Atlas (Render):** como o plano gratuito do Render não possui IP fixo de saída, libere `0.0.0.0/0` em *Network Access* no Atlas (mantendo credenciais fortes na `DATABASE_URL`).
 
 ## 🛠️ Scripts disponíveis
 
