@@ -1,5 +1,7 @@
 # Customer API
 
+[![CI](https://github.com/hugopereira-cs/customer-app-api/actions/workflows/ci.yml/badge.svg)](https://github.com/hugopereira-cs/customer-app-api/actions/workflows/ci.yml)
+
 API REST para gerenciamento de clientes com **autenticação JWT completa**: access token de curta duração, **refresh token com rotação em cookie `HttpOnly`**, **logout com revogação real** e **controle de acesso por papéis (RBAC)**. Construída com **TypeScript**, **Express 5**, **Prisma ORM** e **MongoDB**.
 
 ## 🖥️ Frontend
