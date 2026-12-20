@@ -54,7 +54,7 @@ O frontend desta aplicação é mantido no repositório [customer-app-ui](https:
 | **Mensagem genérica em login inválido** | E-mail inexistente e senha errada retornam o mesmo `401`, impedindo a enumeração de usuários cadastrados. |
 | **Validação do payload do JWT em tempo de execução** | O retorno do `jwt.verify` é checado campo a campo (`sub`, `email`, `role`) em vez de confiar em um `as` do TypeScript; `req.user` é tipado via *declaration merging*. |
 | **Validação de entrada com Zod + *middleware factory* (`validateBody` / `validateParams`)** | Valida tipos em runtime (impedindo crashes `500` com payloads malformados), sanitiza strings (`trim`/`toLowerCase`), remove campos extras indesejados automaticamente e serve como fonte única de verdade para os tipos TypeScript via `z.infer`. |
-| **Testes unitários e de integração HTTP (Vitest + Supertest)** | Exercita a pilha HTTP real em memória via `createApp()` (incluindo cookies `HttpOnly`, rotação, detecção de reuso, rate limiting, revogação no logout e RBAC) com mock dos repositórios, rodando 46 testes em ~1.5s sem depender de conexão externa com o banco. |
+| **Testes unitários e de integração HTTP (Vitest + Supertest)** | Exercita a pilha HTTP real em memória via `createApp()` (incluindo cookies `HttpOnly`, rotação, detecção de reuso, rate limiting, revogação no logout e RBAC) com mock dos repositórios, rodando 47 testes em ~1.5s sem depender de conexão externa com o banco. |
 | **Fail-fast e higiene de segredos** | A API lança erro imediatamente se `JWT_SECRET`/`JWT_REFRESH_SECRET` não estiverem definidos; `.env` fica fora do Git e as variáveis necessárias são documentadas em `.env.example`. |
 
 ## 🏗️ Arquitetura
@@ -117,7 +117,7 @@ sequenceDiagram
 
    - Se `JWT_EXPIRES_IN` / `JWT_REFRESH_EXPIRES_IN` não forem informados, os padrões são `15m` e `7d`.
    - `FRONTEND_URL` define a origem liberada no CORS (com `credentials: true`, necessário para o envio de cookies).
-   - Com `NODE_ENV=production`, o cookie do refresh token passa a exigir HTTPS (`Secure`).
+   - Com `NODE_ENV=production`, o cookie do refresh token passa a usar `Secure` (HTTPS obrigatório) e `SameSite=None` para suportar deploy cross-site.
 
 3. Gere o Prisma Client e sincronize o schema e os índices com o MongoDB:
 
@@ -148,9 +148,9 @@ Token ausente, malformado, inválido ou expirado retorna `401 Unauthorized` com 
 
 ### Refresh token
 
-- É enviado pela API no cookie `refreshToken` (`HttpOnly`, `SameSite=Lax`, `Path=/api/auth`, validade de 7 dias) no login e a cada refresh.
+- É enviado pela API no cookie `refreshToken` (`HttpOnly`, `Path=/api/auth`, validade de 7 dias; `SameSite=Lax` em desenvolvimento e `SameSite=None` + `Secure` em produção) no login e a cada refresh.
 - **Nunca** aparece no corpo JSON das respostas.
-- No frontend, as requisições para `/api/auth/refresh` e `/api/auth/logout` precisam ser feitas com credenciais habilitadas (`credentials: "include"` no `fetch` ou `withCredentials: true` no Axios).
+- No frontend, as requisições para `/api/auth/login`, `/api/auth/refresh` e `/api/auth/logout` precisam ser feitas com credenciais habilitadas (`credentials: "include"` no `fetch` ou `withCredentials: true` no Axios) para que o navegador armazene e envie o cookie cross-origin.
 
 ### Papéis (RBAC)
 
