@@ -15,7 +15,7 @@ import { loginSchema, registerSchema } from "./schemas/auth-schemas";
 import {
 	createCustomerSchema,
 	customerIdParamSchema,
-	updateCustomerEmailSchema,
+	updateCustomerSchema,
 } from "./schemas/customer-schemas";
 
 const router = Router();
@@ -54,8 +54,8 @@ router.get(
 router.patch(
 	"/customers/:id",
 	validateParams(customerIdParamSchema),
-	validateBody(updateCustomerEmailSchema),
-	CustomerController.updateEmailById,
+	validateBody(updateCustomerSchema),
+	CustomerController.updateCustomerById,
 );
 router.delete(
 	"/customers/:id",

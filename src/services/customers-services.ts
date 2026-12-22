@@ -1,6 +1,9 @@
 import { Prisma, type Role } from "@prisma/client";
 import * as CustomerRepository from "../repositories/customers-repository";
-import type { CreateCustomerInput } from "../schemas/customer-schemas";
+import type {
+	CreateCustomerInput,
+	UpdateCustomerInput,
+} from "../schemas/customer-schemas";
 import * as HttpResponse from "../utils/http-helper";
 
 export interface AuthenticatedActor {
@@ -61,23 +64,31 @@ export const createCustomer = async (
 	return result;
 };
 
-export const updateEmailByIdService = async (
+export const updateCustomerByIdService = async (
 	id: string,
-	email: string,
+	data: UpdateCustomerInput,
 	actor: AuthenticatedActor,
 ) => {
 	if (!/^[0-9a-fA-F]{24}$/.test(id)) {
 		return HttpResponse.badRequest(HttpResponse.Messages.INVALID_ID);
 	}
 
+	if (
+		data.name === undefined &&
+		data.email === undefined &&
+		data.status === undefined
+	) {
+		return HttpResponse.badRequest(HttpResponse.Messages.INVALID_CUSTOMER);
+	}
+
 	try {
-		if (!email) {
-			return HttpResponse.badRequest(HttpResponse.Messages.INVALID_EMAIL);
-		}
+		const customer = await CustomerRepository.updateCustomerById(
+			id,
+			data,
+			getOwnerScope(actor),
+		);
 
-		await CustomerRepository.updateEmailByid(id, email, getOwnerScope(actor));
-
-		return HttpResponse.ok(HttpResponse.Messages.CUSTOMER_UPDATED);
+		return HttpResponse.ok(customer);
 	} catch (error) {
 		if (
 			error instanceof Prisma.PrismaClientKnownRequestError &&
