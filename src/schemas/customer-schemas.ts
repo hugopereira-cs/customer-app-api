@@ -18,11 +18,25 @@ export const createCustomerSchema = z.object({
 	status: z.boolean().optional().default(true),
 });
 
-export const updateCustomerEmailSchema = z.object({
-	email: emailSchema,
-});
+export const updateCustomerSchema = z
+	.object({
+		name: z
+			.string("Name must be a string")
+			.trim()
+			.min(1, "Name cannot be empty")
+			.optional(),
+		email: emailSchema.optional(),
+		status: z.boolean("Status must be a boolean").optional(),
+	})
+	.refine(
+		(data) =>
+			data.name !== undefined ||
+			data.email !== undefined ||
+			data.status !== undefined,
+		{
+			message: "At least one field (name, email, or status) must be provided",
+		},
+	);
 
 export type CreateCustomerInput = z.infer<typeof createCustomerSchema>;
-export type UpdateCustomerEmailInput = z.infer<
-	typeof updateCustomerEmailSchema
->;
+export type UpdateCustomerInput = z.infer<typeof updateCustomerSchema>;

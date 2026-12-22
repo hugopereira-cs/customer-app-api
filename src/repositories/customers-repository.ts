@@ -1,5 +1,8 @@
 import prismaClient from "../prisma";
-import type { CreateCustomerInput } from "../schemas/customer-schemas";
+import type {
+	CreateCustomerInput,
+	UpdateCustomerInput,
+} from "../schemas/customer-schemas";
 
 export interface CreateCustomerRecordInput extends CreateCustomerInput {
 	userId: string;
@@ -34,9 +37,9 @@ export const insertCustomer = async (
 	return customer;
 };
 
-export const updateEmailByid = async (
+export const updateCustomerById = async (
 	id: string,
-	email: string,
+	data: UpdateCustomerInput,
 	userId?: string,
 ) => {
 	const customer = await prismaClient.customer.update({
@@ -44,9 +47,7 @@ export const updateEmailByid = async (
 			id,
 			...(userId ? { userId } : {}),
 		},
-		data: {
-			email,
-		},
+		data,
 	});
 
 	return customer;

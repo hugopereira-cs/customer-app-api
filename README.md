@@ -22,7 +22,7 @@ O frontend desta aplicação é mantido no repositório [customer-app-ui](https:
 - **Banco de dados:** MongoDB Atlas com Prisma ORM
 - **Autenticação e segurança:** `jsonwebtoken` (JWT), `bcryptjs` (hash de senhas), `node:crypto` (SHA-256 + `jti` UUID), `cookie-parser`, `express-rate-limit`, `helmet`
 - **Validação de entrada:** Zod v4 (schemas + sanitização + inferência de tipos)
-- **Testes automatizados:** Vitest + Supertest (52 testes unitários e de integração HTTP)
+- **Testes automatizados:** Vitest + Supertest (55 testes unitários e de integração HTTP)
 - **Qualidade de código & CI/CD:** Biome (lint + format), `tsc --noEmit` (typecheck), GitHub Actions (CI) e Render (deploy contínuo)
 
 ## ✨ Funcionalidades
@@ -55,7 +55,7 @@ O frontend desta aplicação é mantido no repositório [customer-app-ui](https:
 | **Mensagem genérica em login inválido** | E-mail inexistente e senha errada retornam o mesmo `401`, impedindo a enumeração de usuários cadastrados. |
 | **Validação do payload do JWT em tempo de execução** | O retorno do `jwt.verify` é checado campo a campo (`sub`, `email`, `role`) em vez de confiar em um `as` do TypeScript; `req.user` é tipado via *declaration merging*. |
 | **Validação de entrada com Zod + *middleware factory* (`validateBody` / `validateParams`)** | Valida tipos em runtime (impedindo crashes `500` com payloads malformados), sanitiza strings (`trim`/`toLowerCase`), remove campos extras indesejados automaticamente e serve como fonte única de verdade para os tipos TypeScript via `z.infer`. |
-| **Testes unitários e de integração HTTP (Vitest + Supertest)** | Exercita a pilha HTTP real em memória via `createApp()` (incluindo cookies `HttpOnly`, rotação, detecção de reuso, rate limiting, revogação no logout, RBAC e proteção contra BOLA/IDOR) com mock dos repositórios, rodando 52 testes em ~1.5s sem depender de conexão externa com o banco. |
+| **Testes unitários e de integração HTTP (Vitest + Supertest)** | Exercita a pilha HTTP real em memória via `createApp()` (incluindo cookies `HttpOnly`, rotação, detecção de reuso, rate limiting, revogação no logout, RBAC e proteção contra BOLA/IDOR) com mock dos repositórios, rodando 55 testes em ~1.5s sem depender de conexão externa com o banco. |
 | **Fail-fast e higiene de segredos** | A API lança erro imediatamente se `JWT_SECRET`/`JWT_REFRESH_SECRET` não estiverem definidos; `.env` fica fora do Git e as variáveis necessárias são documentadas em `.env.example`. |
 
 ## 🏗️ Arquitetura
@@ -178,7 +178,7 @@ Os exemplos consideram `http://localhost:<PORT>/api` como URL base.
 | `GET` | `/customers` | Bearer JWT | Lista todos os clientes |
 | `POST` | `/customers` | Bearer JWT | Cria um novo cliente |
 | `GET` | `/customers/:id` | Bearer JWT | Busca um cliente pelo ID |
-| `PATCH` | `/customers/:id` | Bearer JWT | Atualiza o e-mail de um cliente |
+| `PATCH` | `/customers/:id` | Bearer JWT | Atualiza parcialmente um cliente (`name`, `email` e/ou `status`) |
 | `DELETE` | `/customers/:id` | Bearer JWT + `ADMIN` | Remove um cliente |
 
 ### Cadastrar usuário
@@ -260,13 +260,17 @@ Exige `name` e `email` válidos. Se `status` for omitido, o valor padrão `true`
 
 `GET /customers/:id` *(exige token `Bearer`)* retorna o cliente correspondente. O ID deve ser um ObjectId hexadecimal de 24 caracteres do MongoDB.
 
-### Atualizar e-mail do cliente
+### Atualizar cliente (parcial)
 
 `PATCH /customers/:id` *(exige token `Bearer`)*
 
+Aceita qualquer combinação de `name`, `email` e `status` (ao menos um campo obrigatório) e retorna `200 OK` com o objeto do cliente atualizado:
+
 ```json
 {
-  "email": "ada.lovelace@example.com"
+  "name": "Ada Lovelace",
+  "email": "ada.lovelace@example.com",
+  "status": false
 }
 ```
 
@@ -276,7 +280,7 @@ Exige `name` e `email` válidos. Se `status` for omitido, o valor padrão `true`
 
 ## 🧪 Testes
 
-A suíte possui **52 testes automatizados** (Vitest + Supertest) organizados em 9 arquivos, rodando em ~1.5s sem necessidade de banco externo:
+A suíte possui **55 testes automatizados** (Vitest + Supertest) organizados em 9 arquivos, rodando em ~1.5s sem necessidade de banco externo:
 
 - **Helpers (`src/utils/*.test.ts`):** hash e comparação `bcrypt` com salt aleatório, assinatura/verificação de access e refresh tokens, unicidade via `jti`, isolamento de segredos e hash determinístico SHA-256.
 - **Middlewares (`src/middlewares/*.test.ts`):** `authMiddleware` (ausente, malformado, inválido, expirado e válido), `requireRole` (`401` vs. `403` vs. `next`), `validateBody` / `validateParams` e `createRateLimiter` (`429` + `RateLimit` headers).
@@ -288,7 +292,7 @@ npm test
 
 ## ☁️ Deploy & CI/CD (Produção)
 
-A API está publicada no **Render** (conectada ao **MongoDB Atlas**) com pipeline de **CI** no GitHub Actions (`.github/workflows/ci.yml`) validando lint, typecheck, 52 testes e build a cada `push`/`pull_request` na `main`:
+A API está publicada no **Render** (conectada ao **MongoDB Atlas**) com pipeline de **CI** no GitHub Actions (`.github/workflows/ci.yml`) validando lint, typecheck, 55 testes e build a cada `push`/`pull_request` na `main`:
 
 - **URL de produção:** https://customer-app-api.onrender.com
 - **Build command:** `npm ci --include=dev && npm run build` *(instala dependências de build mesmo com `NODE_ENV=production`, executa `prisma generate` e gera o bundle `tsdown` em `dist/server.mjs`)*

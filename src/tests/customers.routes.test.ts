@@ -11,7 +11,7 @@ vi.mock("../repositories/customers-repository", () => ({
 	findAllCustomers: vi.fn(),
 	findCustomerById: vi.fn(),
 	insertCustomer: vi.fn(),
-	updateEmailByid: vi.fn(),
+	updateCustomerById: vi.fn(),
 	deleteCustomerById: vi.fn(),
 }));
 
@@ -156,61 +156,164 @@ describe("Customers routes (/api/customers)", () => {
 		);
 	});
 
-	it("should update a customer's email when owned by the authenticated USER", async () => {
-		vi.mocked(CustomerRepository.updateEmailByid).mockResolvedValue({
+	it("should update only a customer's email and return the updated customer", async () => {
+		const updatedCustomer = {
 			...sampleCustomer,
 			email: "ada.lovelace@example.com",
-		});
+		};
+		vi.mocked(CustomerRepository.updateCustomerById).mockResolvedValue(
+			updatedCustomer,
+		);
 
 		const res = await request(app)
 			.patch(`/api/customers/${CUSTOMER_ID}`)
 			.set("Authorization", `Bearer ${userToken}`)
-			.send({ email: "ada.lovelace@example.com" });
+			.send({ email: "  ADA.Lovelace@Example.com  " });
 
 		expect(res.status).toBe(HttpStatus.OK);
-		expect(res.body).toBe(Messages.CUSTOMER_UPDATED);
-		expect(CustomerRepository.updateEmailByid).toHaveBeenCalledWith(
+		expect(res.body).toMatchObject({
+			id: CUSTOMER_ID,
+			email: "ada.lovelace@example.com",
+			status: true,
+		});
+		expect(CustomerRepository.updateCustomerById).toHaveBeenCalledWith(
 			CUSTOMER_ID,
-			"ada.lovelace@example.com",
+			{ email: "ada.lovelace@example.com" },
 			USER_ID,
 		);
 	});
 
+	it("should update only a customer's status when owned by the authenticated USER", async () => {
+		const updatedCustomer = {
+			...sampleCustomer,
+			status: false,
+		};
+		vi.mocked(CustomerRepository.updateCustomerById).mockResolvedValue(
+			updatedCustomer,
+		);
+
+		const res = await request(app)
+			.patch(`/api/customers/${CUSTOMER_ID}`)
+			.set("Authorization", `Bearer ${userToken}`)
+			.send({ status: false });
+
+		expect(res.status).toBe(HttpStatus.OK);
+		expect(res.body).toMatchObject({
+			id: CUSTOMER_ID,
+			status: false,
+		});
+		expect(CustomerRepository.updateCustomerById).toHaveBeenCalledWith(
+			CUSTOMER_ID,
+			{ status: false },
+			USER_ID,
+		);
+	});
+
+	it("should update multiple customer fields at once and strip spoofed userId", async () => {
+		const updatedCustomer = {
+			...sampleCustomer,
+			name: "Augusta Ada",
+			email: "augusta@example.com",
+			status: false,
+		};
+		vi.mocked(CustomerRepository.updateCustomerById).mockResolvedValue(
+			updatedCustomer,
+		);
+
+		const res = await request(app)
+			.patch(`/api/customers/${CUSTOMER_ID}`)
+			.set("Authorization", `Bearer ${userToken}`)
+			.send({
+				name: "  Augusta Ada  ",
+				email: "AUGUSTA@example.com",
+				status: false,
+				userId: OTHER_USER_ID, // Deve ser descartado pelo Zod
+			});
+
+		expect(res.status).toBe(HttpStatus.OK);
+		expect(res.body).toMatchObject({
+			id: CUSTOMER_ID,
+			name: "Augusta Ada",
+			email: "augusta@example.com",
+			status: false,
+		});
+		expect(CustomerRepository.updateCustomerById).toHaveBeenCalledWith(
+			CUSTOMER_ID,
+			{
+				name: "Augusta Ada",
+				email: "augusta@example.com",
+				status: false,
+			},
+			USER_ID,
+		);
+	});
+
+	it("should return 400 when updating a customer with empty body or non-boolean status", async () => {
+		const emptyRes = await request(app)
+			.patch(`/api/customers/${CUSTOMER_ID}`)
+			.set("Authorization", `Bearer ${userToken}`)
+			.send({});
+
+		expect(emptyRes.status).toBe(HttpStatus.BAD_REQUEST);
+		expect(emptyRes.body.message).toBe(
+			"At least one field (name, email, or status) must be provided",
+		);
+
+		const badStatusRes = await request(app)
+			.patch(`/api/customers/${CUSTOMER_ID}`)
+			.set("Authorization", `Bearer ${userToken}`)
+			.send({ status: "false" });
+
+		expect(badStatusRes.status).toBe(HttpStatus.BAD_REQUEST);
+		expect(badStatusRes.body.errors).toEqual(
+			expect.arrayContaining([expect.objectContaining({ field: "status" })]),
+		);
+		expect(CustomerRepository.updateCustomerById).not.toHaveBeenCalled();
+	});
+
 	it("should return 404 when a USER tries to update another user's customer (BOLA protection)", async () => {
-		vi.mocked(CustomerRepository.updateEmailByid).mockRejectedValue(
+		vi.mocked(CustomerRepository.updateCustomerById).mockRejectedValue(
 			createNotFoundError(),
 		);
 
 		const res = await request(app)
 			.patch(`/api/customers/${CUSTOMER_ID}`)
 			.set("Authorization", `Bearer ${otherUserToken}`)
-			.send({ email: "hijacked@example.com" });
+			.send({ status: false });
 
 		expect(res.status).toBe(HttpStatus.NOT_FOUND);
 		expect(res.body).toEqual({ message: Messages.CUSTOMER_NOT_FOUND });
-		expect(CustomerRepository.updateEmailByid).toHaveBeenCalledWith(
+		expect(CustomerRepository.updateCustomerById).toHaveBeenCalledWith(
 			CUSTOMER_ID,
-			"hijacked@example.com",
+			{ status: false },
 			OTHER_USER_ID,
 		);
 	});
 
-	it("should allow an ADMIN to update any customer's email", async () => {
-		vi.mocked(CustomerRepository.updateEmailByid).mockResolvedValue({
+	it("should allow an ADMIN to update any customer", async () => {
+		const updatedCustomer = {
 			...sampleCustomer,
 			email: "admin.updated@example.com",
-		});
+			status: false,
+		};
+		vi.mocked(CustomerRepository.updateCustomerById).mockResolvedValue(
+			updatedCustomer,
+		);
 
 		const res = await request(app)
 			.patch(`/api/customers/${CUSTOMER_ID}`)
 			.set("Authorization", `Bearer ${adminToken}`)
-			.send({ email: "admin.updated@example.com" });
+			.send({ email: "admin.updated@example.com", status: false });
 
 		expect(res.status).toBe(HttpStatus.OK);
-		expect(res.body).toBe(Messages.CUSTOMER_UPDATED);
-		expect(CustomerRepository.updateEmailByid).toHaveBeenCalledWith(
+		expect(res.body).toMatchObject({
+			id: CUSTOMER_ID,
+			email: "admin.updated@example.com",
+			status: false,
+		});
+		expect(CustomerRepository.updateCustomerById).toHaveBeenCalledWith(
 			CUSTOMER_ID,
-			"admin.updated@example.com",
+			{ email: "admin.updated@example.com", status: false },
 			undefined,
 		);
 	});

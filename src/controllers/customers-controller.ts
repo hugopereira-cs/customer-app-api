@@ -46,7 +46,7 @@ export const postCustomer = async (req: Request, res: Response) => {
 	res.status(HttpStatus.OK).json(httpResponse);
 };
 
-export const updateEmailById = async (
+export const updateCustomerById = async (
 	req: Request<{ id: string }>,
 	res: Response,
 ) => {
@@ -58,10 +58,9 @@ export const updateEmailById = async (
 	}
 
 	const id = req.params.id;
-	const newEmail: string = req.body.email;
-	const httpResponse = await Service.updateEmailByIdService(
+	const httpResponse = await Service.updateCustomerByIdService(
 		id,
-		newEmail,
+		req.body,
 		req.user,
 	);
 
