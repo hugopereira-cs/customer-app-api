@@ -12,8 +12,12 @@ model Customer {
   name  String
   email String
   status Boolean
+  userId String? @db.ObjectId
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
   created_at DateTime? @default(now())
   updated_at DateTime? @updatedAt()
+
+  @@index([userId])
 }
 
 model User {
@@ -25,6 +29,7 @@ model User {
   updated_at DateTime? @updatedAt()
   role Role @default(USER)
   refreshTokenHash String?
+  customers Customer[]
 }
 
 enum Role {

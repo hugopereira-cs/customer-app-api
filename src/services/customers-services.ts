@@ -1,21 +1,39 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, type Role } from "@prisma/client";
 import * as CustomerRepository from "../repositories/customers-repository";
 import type { CreateCustomerInput } from "../schemas/customer-schemas";
 import * as HttpResponse from "../utils/http-helper";
 
-export const getCustomersService = async () => {
-	const result = await CustomerRepository.findAllCustomers();
+export interface AuthenticatedActor {
+	id: string;
+	role: Role;
+}
+
+// Usuários comuns só enxergam/alteram os próprios clientes (previne BOLA/IDOR);
+// ADMINs têm visão global (escopo undefined = sem filtro de dono)
+const getOwnerScope = (actor: AuthenticatedActor): string | undefined =>
+	actor.role === "ADMIN" ? undefined : actor.id;
+
+export const getCustomersService = async (actor: AuthenticatedActor) => {
+	const result = await CustomerRepository.findAllCustomers(
+		getOwnerScope(actor),
+	);
 
 	return result;
 };
 
-export const getCustomerByIdService = async (id: string) => {
+export const getCustomerByIdService = async (
+	id: string,
+	actor: AuthenticatedActor,
+) => {
 	if (!/^[0-9a-fA-F]{24}$/.test(id)) {
 		return HttpResponse.badRequest(HttpResponse.Messages.INVALID_ID);
 	}
 
 	try {
-		const customer = await CustomerRepository.findCustomerById(id);
+		const customer = await CustomerRepository.findCustomerById(
+			id,
+			getOwnerScope(actor),
+		);
 
 		return HttpResponse.ok(customer);
 	} catch (error) {
@@ -30,13 +48,24 @@ export const getCustomerByIdService = async (id: string) => {
 	}
 };
 
-export const createCustomer = async (customer: CreateCustomerInput) => {
-	const result = await CustomerRepository.insertCustomer(customer);
+export const createCustomer = async (
+	customer: CreateCustomerInput,
+	actor: AuthenticatedActor,
+) => {
+	// userId sempre vem do token JWT autenticado, nunca do corpo da requisição
+	const result = await CustomerRepository.insertCustomer({
+		...customer,
+		userId: actor.id,
+	});
 
 	return result;
 };
 
-export const updateEmailByIdService = async (id: string, email: string) => {
+export const updateEmailByIdService = async (
+	id: string,
+	email: string,
+	actor: AuthenticatedActor,
+) => {
 	if (!/^[0-9a-fA-F]{24}$/.test(id)) {
 		return HttpResponse.badRequest(HttpResponse.Messages.INVALID_ID);
 	}
@@ -46,7 +75,7 @@ export const updateEmailByIdService = async (id: string, email: string) => {
 			return HttpResponse.badRequest(HttpResponse.Messages.INVALID_EMAIL);
 		}
 
-		await CustomerRepository.updateEmailByid(id, email);
+		await CustomerRepository.updateEmailByid(id, email, getOwnerScope(actor));
 
 		return HttpResponse.ok(HttpResponse.Messages.CUSTOMER_UPDATED);
 	} catch (error) {
@@ -54,7 +83,7 @@ export const updateEmailByIdService = async (id: string, email: string) => {
 			error instanceof Prisma.PrismaClientKnownRequestError &&
 			error.code === "P2025"
 		) {
-			return HttpResponse.notFound(HttpResponse.Messages.INVALID_ID);
+			return HttpResponse.notFound(HttpResponse.Messages.CUSTOMER_NOT_FOUND);
 		}
 
 		throw error;

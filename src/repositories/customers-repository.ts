@@ -1,16 +1,23 @@
-import type { Prisma } from "@prisma/client";
 import prismaClient from "../prisma";
+import type { CreateCustomerInput } from "../schemas/customer-schemas";
 
-export const findAllCustomers = async () => {
-	const customers = await prismaClient.customer.findMany();
+export interface CreateCustomerRecordInput extends CreateCustomerInput {
+	userId: string;
+}
+
+export const findAllCustomers = async (userId?: string) => {
+	const customers = await prismaClient.customer.findMany({
+		where: userId ? { userId } : undefined,
+	});
 
 	return customers;
 };
 
-export const findCustomerById = async (id: string) => {
+export const findCustomerById = async (id: string, userId?: string) => {
 	const customer = await prismaClient.customer.findFirstOrThrow({
 		where: {
-			id: id,
+			id,
+			...(userId ? { userId } : {}),
 		},
 	});
 
@@ -18,7 +25,7 @@ export const findCustomerById = async (id: string) => {
 };
 
 export const insertCustomer = async (
-	customerData: Prisma.CustomerCreateInput,
+	customerData: CreateCustomerRecordInput,
 ) => {
 	const customer = await prismaClient.customer.create({
 		data: customerData,
@@ -27,13 +34,18 @@ export const insertCustomer = async (
 	return customer;
 };
 
-export const updateEmailByid = async (id: string, email: string) => {
+export const updateEmailByid = async (
+	id: string,
+	email: string,
+	userId?: string,
+) => {
 	const customer = await prismaClient.customer.update({
 		where: {
-			id: id,
+			id,
+			...(userId ? { userId } : {}),
 		},
 		data: {
-			email: email,
+			email,
 		},
 	});
 
@@ -43,7 +55,7 @@ export const updateEmailByid = async (id: string, email: string) => {
 export const deleteCustomerById = async (id: string) => {
 	const result = await prismaClient.customer.delete({
 		where: {
-			id: id,
+			id,
 		},
 	});
 
