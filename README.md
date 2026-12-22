@@ -22,7 +22,7 @@ O frontend desta aplicação é mantido no repositório [customer-app-ui](https:
 - **Banco de dados:** MongoDB Atlas com Prisma ORM
 - **Autenticação e segurança:** `jsonwebtoken` (JWT), `bcryptjs` (hash de senhas), `node:crypto` (SHA-256 + `jti` UUID), `cookie-parser`, `express-rate-limit`, `helmet`
 - **Validação de entrada:** Zod v4 (schemas + sanitização + inferência de tipos)
-- **Testes automatizados:** Vitest + Supertest (47 testes unitários e de integração HTTP)
+- **Testes automatizados:** Vitest + Supertest (52 testes unitários e de integração HTTP)
 - **Qualidade de código & CI/CD:** Biome (lint + format), `tsc --noEmit` (typecheck), GitHub Actions (CI) e Render (deploy contínuo)
 
 ## ✨ Funcionalidades
@@ -31,7 +31,7 @@ O frontend desta aplicação é mantido no repositório [customer-app-ui](https:
 - **Access token JWT de curta duração (15 min)** enviado no header `Authorization: Bearer`.
 - **Refresh token (7 dias) em cookie `HttpOnly`** com **rotação a cada uso**, **claim `jti` única**, **detecção de reuso com revogação imediata** e **revogação no logout**.
 - **Rate limiting nas rotas de autenticação** (`/auth/login`, `/auth/register` e `/auth/refresh`) e **headers HTTP de segurança** com `helmet`.
-- **Controle de acesso por papéis (RBAC):** usuários `USER` e `ADMIN`; apenas `ADMIN` pode remover clientes.
+- **Controle de acesso por papéis (RBAC) + isolamento por dono (BOLA/IDOR):** usuários `USER` gerenciam apenas os próprios clientes (`Customer.userId` vinculado ao JWT); `ADMIN` visualiza/edita todos os clientes e pode remover qualquer cliente.
 - **Consulta da sessão autenticada** via `GET /api/auth/me` e **healthcheck** em `GET /health`.
 - **CRUD de clientes** protegido por middleware de autenticação.
 - **Validação de payloads e parâmetros com Zod** (`req.body` e `req.params`), retornando `400 Bad Request` com `{ message, errors }` detalhados por campo.
@@ -50,11 +50,12 @@ O frontend desta aplicação é mantido no repositório [customer-app-ui](https:
 | **SHA-256 (e não bcrypt) para o refresh token** | O bcrypt considera apenas os primeiros 72 bytes da entrada, e um JWT é bem maior que isso. Como o token já tem alta entropia, um hash rápido como SHA-256 é seguro e considera o token inteiro. |
 | **bcrypt com salt e fator de custo para senhas** | Torna ataques de força bruta caros e faz senhas iguais gerarem hashes diferentes (inviabiliza *rainbow tables*). |
 | **RBAC com *middleware factory* (`requireRole("ADMIN")`)** | Separa claramente **autenticação (`401` – quem é você?)** de **autorização (`403` – você pode fazer isso?)** e é reutilizável em qualquer rota. |
+| **Isolamento de clientes por dono (`userId`) — proteção contra BOLA/IDOR (OWASP API1)** | Cada `Customer` criado é vinculado ao `req.user.id` vindo do JWT (nunca aceito do `req.body`). Usuários `USER` só listam, buscam e editam os próprios clientes (tentativas em IDs de terceiros retornam `404` para não vazar existência); `ADMIN` mantém visão global. |
 | **`role` nunca é aceito no cadastro** | Todo usuário nasce como `USER` (`@default(USER)` no Prisma), evitando escalonamento de privilégio pelo `req.body`. No refresh, a `role` é relida do banco, então promoções/rebaixamentos passam a valer sem novo login. |
 | **Mensagem genérica em login inválido** | E-mail inexistente e senha errada retornam o mesmo `401`, impedindo a enumeração de usuários cadastrados. |
 | **Validação do payload do JWT em tempo de execução** | O retorno do `jwt.verify` é checado campo a campo (`sub`, `email`, `role`) em vez de confiar em um `as` do TypeScript; `req.user` é tipado via *declaration merging*. |
 | **Validação de entrada com Zod + *middleware factory* (`validateBody` / `validateParams`)** | Valida tipos em runtime (impedindo crashes `500` com payloads malformados), sanitiza strings (`trim`/`toLowerCase`), remove campos extras indesejados automaticamente e serve como fonte única de verdade para os tipos TypeScript via `z.infer`. |
-| **Testes unitários e de integração HTTP (Vitest + Supertest)** | Exercita a pilha HTTP real em memória via `createApp()` (incluindo cookies `HttpOnly`, rotação, detecção de reuso, rate limiting, revogação no logout e RBAC) com mock dos repositórios, rodando 47 testes em ~1.5s sem depender de conexão externa com o banco. |
+| **Testes unitários e de integração HTTP (Vitest + Supertest)** | Exercita a pilha HTTP real em memória via `createApp()` (incluindo cookies `HttpOnly`, rotação, detecção de reuso, rate limiting, revogação no logout, RBAC e proteção contra BOLA/IDOR) com mock dos repositórios, rodando 52 testes em ~1.5s sem depender de conexão externa com o banco. |
 | **Fail-fast e higiene de segredos** | A API lança erro imediatamente se `JWT_SECRET`/`JWT_REFRESH_SECRET` não estiverem definidos; `.env` fica fora do Git e as variáveis necessárias são documentadas em `.env.example`. |
 
 ## 🏗️ Arquitetura
@@ -156,8 +157,8 @@ Token ausente, malformado, inválido ou expirado retorna `401 Unauthorized` com 
 
 | Papel | Permissões |
 | --- | --- |
-| `USER` | Listar, criar, buscar e atualizar clientes |
-| `ADMIN` | Tudo do `USER` + **remover clientes** |
+| `USER` | Criar clientes e listar, buscar e atualizar **apenas os próprios clientes** |
+| `ADMIN` | Visualizar e atualizar **todos os clientes** + **remover clientes** |
 
 - Todo usuário é criado como `USER`. Para promover alguém a `ADMIN`, altere o campo `role` diretamente no banco (por exemplo, com `npx prisma studio` ou pelo MongoDB Atlas).
 - Um usuário autenticado sem a permissão necessária recebe `403 Forbidden` (`Insufficient permissions`).
@@ -275,11 +276,11 @@ Exige `name` e `email` válidos. Se `status` for omitido, o valor padrão `true`
 
 ## 🧪 Testes
 
-A suíte possui **47 testes automatizados** (Vitest + Supertest) organizados em 9 arquivos, rodando em ~1.5s sem necessidade de banco externo:
+A suíte possui **52 testes automatizados** (Vitest + Supertest) organizados em 9 arquivos, rodando em ~1.5s sem necessidade de banco externo:
 
 - **Helpers (`src/utils/*.test.ts`):** hash e comparação `bcrypt` com salt aleatório, assinatura/verificação de access e refresh tokens, unicidade via `jti`, isolamento de segredos e hash determinístico SHA-256.
 - **Middlewares (`src/middlewares/*.test.ts`):** `authMiddleware` (ausente, malformado, inválido, expirado e válido), `requireRole` (`401` vs. `403` vs. `next`), `validateBody` / `validateParams` e `createRateLimiter` (`429` + `RateLimit` headers).
-- **Integração HTTP (`src/tests/*.test.ts`):** fluxo completo de `/auth/register`, `/auth/login`, `/auth/me`, `/auth/refresh` e `/auth/logout` com cookies `HttpOnly`, detecção de reuso de refresh token, proteção contra escalonamento de privilégio, RBAC em `/customers`, rejeição de payloads malformados com `400` e `GET /health` com headers do `helmet`.
+- **Integração HTTP (`src/tests/*.test.ts`):** fluxo completo de `/auth/register`, `/auth/login`, `/auth/me`, `/auth/refresh` e `/auth/logout` com cookies `HttpOnly`, detecção de reuso de refresh token, proteção contra escalonamento de privilégio, RBAC + proteção contra BOLA/IDOR em `/customers`, rejeição de payloads malformados com `400` e `GET /health` com headers do `helmet`.
 
 ```bash
 npm test
@@ -287,7 +288,7 @@ npm test
 
 ## ☁️ Deploy & CI/CD (Produção)
 
-A API está publicada no **Render** (conectada ao **MongoDB Atlas**) com pipeline de **CI** no GitHub Actions (`.github/workflows/ci.yml`) validando lint, typecheck, 47 testes e build a cada `push`/`pull_request` na `main`:
+A API está publicada no **Render** (conectada ao **MongoDB Atlas**) com pipeline de **CI** no GitHub Actions (`.github/workflows/ci.yml`) validando lint, typecheck, 52 testes e build a cada `push`/`pull_request` na `main`:
 
 - **URL de produção:** https://customer-app-api.onrender.com
 - **Build command:** `npm ci --include=dev && npm run build` *(instala dependências de build mesmo com `NODE_ENV=production`, executa `prisma generate` e gera o bundle `tsdown` em `dist/server.mjs`)*
